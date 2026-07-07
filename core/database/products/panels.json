@@ -1,0 +1,12 @@
+[
+  {
+    "code": "PAN-ACS-620-001",
+    "brand": "ACS Energy",
+    "model": "620W Mono",
+    "category": "panel",
+    "power_w": 620,
+    "efficiency": 22.5,
+    "dimensions_mm": "2279x1134x35",
+    "price_try": 8500
+  }
+]

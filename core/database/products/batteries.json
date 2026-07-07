@@ -1,0 +1,11 @@
+[
+  {
+    "code": "BAT-FOX-10-001",
+    "brand": "FoxESS",
+    "model": "10kWh Residential",
+    "category": "battery",
+    "capacity_kwh": 10,
+    "voltage": 51.2,
+    "price_try": 65000
+  }
+]

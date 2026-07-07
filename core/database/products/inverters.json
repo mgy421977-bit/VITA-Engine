@@ -1,0 +1,11 @@
+[
+  {
+    "code": "INV-HUA-100-001",
+    "brand": "Huawei",
+    "model": "SUN2000-100KTL",
+    "category": "inverter",
+    "power_kw": 100,
+    "efficiency": 98.7,
+    "price_try": 125000
+  }
+]
