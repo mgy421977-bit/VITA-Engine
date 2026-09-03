@@ -1,0 +1,24 @@
+{
+  "catalog_version": "TR-EF-2025-12-31",
+  "last_reviewed": "2026-09-03",
+  "source_url": "https://enerji.gov.tr/evced-cevre-ve-iklim-elektrik-uretim-tuketim-emisyon-faktorleri",
+  "factors": [
+    {
+      "source": "electricity_distribution",
+      "unit": "kWh",
+      "year": 2025,
+      "factor_tco2e_per_unit": 0.000469,
+      "scope": "Scope 2",
+      "status": "official_published"
+    },
+    {
+      "source": "electricity_transmission",
+      "unit": "kWh",
+      "year": 2025,
+      "factor_tco2e_per_unit": 0.000436,
+      "scope": "Scope 2",
+      "status": "official_published"
+    }
+  ],
+  "note": "Yeni yıl için katalog güncellenmeden önce sistem eski yıl faktörünü otomatik devralmaz."
+}

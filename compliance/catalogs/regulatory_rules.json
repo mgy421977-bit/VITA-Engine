@@ -1,0 +1,44 @@
+{
+  "catalog_version": "TR-2026-08-27",
+  "last_reviewed": "2026-09-03",
+  "rules": [
+    {
+      "rule_id": "ETKB-ENERGY-MANAGER-IND-1000",
+      "title": "Endüstriyel işletme enerji yöneticisi eşiği",
+      "facility_type": "industrial",
+      "threshold": 1000,
+      "unit": "TEP/yıl",
+      "operator": ">=",
+      "source_url": "https://enerji.gov.tr/bilgi-merkezi-enerji-verimliligi-olcme-degerlendirme",
+      "article_reference": "5627 sayılı Enerji Verimliliği Kanunu uyarınca ETKB ölçme/değerlendirme sayfası",
+      "status": "official_page_review_required"
+    },
+    {
+      "rule_id": "ETKB-ENERGY-MANAGER-PUBLIC",
+      "title": "Kamu binası enerji yöneticisi eşiği",
+      "facility_type": "public_building",
+      "thresholds": [{"value": 250, "unit": "TEP/yıl"}, {"value": 10000, "unit": "m²"}],
+      "operator": "OR",
+      "source_url": "https://enerji.gov.tr/bilgi-merkezi-enerji-verimliligi-olcme-degerlendirme",
+      "status": "official_page_review_required"
+    },
+    {
+      "rule_id": "ETKB-ENERGY-MANAGER-COMMERCIAL",
+      "title": "Ticari/hizmet binası enerji yöneticisi eşiği",
+      "facility_type": "commercial_building",
+      "thresholds": [{"value": 500, "unit": "TEP/yıl"}, {"value": 20000, "unit": "m²"}],
+      "operator": "OR",
+      "source_url": "https://enerji.gov.tr/bilgi-merkezi-enerji-verimliligi-olcme-degerlendirme",
+      "status": "official_page_review_required"
+    },
+    {
+      "rule_id": "TR-ETS-SCOPE-REVIEW",
+      "title": "TR ETS kapsamı için ön tarama",
+      "threshold": 50000,
+      "unit": "tCO₂e/yıl kapasite",
+      "source_url": "https://iklim.gov.tr/turkiye-emisyon-ticaret-sistemi-yonetmeligi-yayimlandi-haber-4996",
+      "article_reference": "Türkiye Emisyon Ticaret Sistemi Yönetmeliği kapsam ve ekler",
+      "status": "expert_review_required"
+    }
+  ]
+}
