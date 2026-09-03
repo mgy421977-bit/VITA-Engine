@@ -1,14 +1,13 @@
 """Domain models for products and prices.
 
-The catalog is deliberately independent from the calculation engine so that
-commercial data can be updated without changing engineering formulas.
+The product catalog stores technical identity/specification. Commercial price,
+including procurement cost, is stored separately so pricing can change without
+changing engineering formulas.
 """
 from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
-
 
 @dataclass
 class CatalogProduct:
@@ -21,35 +20,20 @@ class CatalogProduct:
     supplier: str | None = None
     warranty_years: float | None = None
     updated_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
-
     @property
-    def power_w(self) -> float | None:
-        value = self.specifications.get("power_w")
-        return float(value) if value is not None else None
-
+    def power_w(self):
+        v=self.specifications.get("power_w")
+        return float(v) if v is not None else None
     @property
-    def power_kw(self) -> float | None:
-        value = self.specifications.get("power_kw")
-        return float(value) if value is not None else None
-
+    def power_kw(self):
+        v=self.specifications.get("power_kw")
+        return float(v) if v is not None else None
     @property
-    def capacity_kwh(self) -> float | None:
-        value = self.specifications.get("capacity_kwh")
-        return float(value) if value is not None else None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "code": self.code,
-            "brand": self.brand,
-            "model": self.model,
-            "category": self.category,
-            **self.specifications,
-            "active": self.active,
-            "supplier": self.supplier,
-            "warranty_years": self.warranty_years,
-            "updated_at": self.updated_at,
-        }
-
+    def capacity_kwh(self):
+        v=self.specifications.get("capacity_kwh")
+        return float(v) if v is not None else None
+    def to_dict(self):
+        return {"code":self.code,"brand":self.brand,"model":self.model,"category":self.category,**self.specifications,"active":self.active,"supplier":self.supplier,"warranty_years":self.warranty_years,"updated_at":self.updated_at}
 
 @dataclass
 class PriceItem:
@@ -63,6 +47,6 @@ class PriceItem:
     active: bool = True
     source: str = "VITA"
     effective_date: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
+    price_type: str = "procurement_cost"
+    def to_dict(self):
         return self.__dict__.copy()
