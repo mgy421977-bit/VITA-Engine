@@ -1,14 +1,24 @@
 [
-  {
-    "code": "INV-HUA-100-001",
-    "brand": "Huawei",
-    "model": "SUN2000-100KTL",
-    "category": "inverter",
-    "power_kw": 100,
-    "efficiency": 98.7,
-    "cost_price": 4000,
-    "cost_currency": "USD",
-    "price_type": "procurement_cost",
-    "active": true
-  }
+  {"code":"INV-HUA-050-M3","brand":"Huawei","model":"SUN2000-50KTL-M3","category":"inverter","power_kw":50,"efficiency":98.65,"phase":"3-phase","active":true,"source_url":"https://solar.huawei.com/~/media/Solar/attachment/pdf/apac/service/download/huawei_sun2000_inverter_limited_product_support_service_conditions.pdf"},
+  {"code":"INV-HUA-100-M2","brand":"Huawei","model":"SUN2000-100KTL-M2","category":"inverter","power_kw":100,"efficiency":98.65,"phase":"3-phase","cost_price":4000,"cost_currency":"USD","price_type":"procurement_cost","active":true,"source_url":"https://solar.huawei.com/download?p=%2F-%2Fmedia%2FSolarV4%2Fsolar-version2%2Feurope%2Ffr%2Fnews-room%2Fnews-img%2F2025%2Fhuawei-inverter-lifetime-report%2FKiloWattsol.pdf"},
+  {"code":"INV-HUA-115-M2","brand":"Huawei","model":"SUN2000-115KTL-M2","category":"inverter","power_kw":115,"phase":"3-phase","active":true,"source_url":"https://solar.huawei.com/~/media/Solar/attachment/pdf/apac/service/download/huawei_sun2000_inverter_limited_product_support_service_conditions.pdf"},
+  {"code":"INV-HUA-150-MG0","brand":"Huawei","model":"SUN2000-150KTL-MG0","category":"inverter","power_kw":150,"phase":"3-phase","active":true,"source_url":"https://solar.huawei.com/download?p=%2F-%2Fmedia%2FSolarV4%2Fsolar-version2%2Feurope%2Ffr%2Fnews-room%2Fnews-img%2F2025%2Fhuawei-inverter-lifetime-report%2FKiloWattsol.pdf"},
+  {"code":"INV-SG-125CX-P3","brand":"Sungrow","model":"SG125CX-P3","category":"inverter","power_kw":125,"efficiency":98.5,"phase":"3-phase","max_pv_voltage_v":1100,"active":true,"source_url":"https://www.sungrowpower.com/tr/tr/c-i-sgcx-p3"},
+  {"code":"INV-SG-150CX","brand":"Sungrow","model":"SG150CX","category":"inverter","power_kw":150,"phase":"3-phase","active":true,"source_url":"https://www.sungrowpower.com/tr/tr/products/string-inverter"},
+  {"code":"INV-SG-320HX","brand":"Sungrow","model":"SG320HX","category":"inverter","power_kw":320,"phase":"3-phase","active":true,"source_url":"https://www.sungrowpower.com/tr/tr/products/string-inverter"},
+  {"code":"INV-SG-350HX","brand":"Sungrow","model":"SG350HX","category":"inverter","power_kw":350,"phase":"3-phase","active":true,"source_url":"https://www.sungrowpower.com/tr/tr/products/string-inverter"},
+  {"code":"INV-GW-050-SMT","brand":"GoodWe","model":"SMT Series 50kW","category":"inverter","power_kw":50,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/products"},
+  {"code":"INV-GW-060-SMT","brand":"GoodWe","model":"SMT Series 60kW","category":"inverter","power_kw":60,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/products"},
+  {"code":"INV-GW-080-SMTG2","brand":"GoodWe","model":"SMT G2 Series 80kW","category":"inverter","power_kw":80,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/products"},
+  {"code":"INV-GW-100-HT","brand":"GoodWe","model":"HT Series 100kW","category":"inverter","power_kw":100,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/ht-series-three-phase-commercial-and-industrial-solar-inverter"},
+  {"code":"INV-GW-120-HT","brand":"GoodWe","model":"HT Series 120kW","category":"inverter","power_kw":120,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/ht-series-three-phase-commercial-and-industrial-solar-inverter"},
+  {"code":"INV-GW-125-GT","brand":"GoodWe","model":"GT Series 125kW","category":"inverter","power_kw":125,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/products"},
+  {"code":"INV-GW-150-GT","brand":"GoodWe","model":"GT Series 150kW","category":"inverter","power_kw":150,"phase":"3-phase","active":true,"source_url":"https://en.goodwe.com/products"},
+  {"code":"INV-SOLIS-050-3P","brand":"Solis","model":"Three Phase 50kW","category":"inverter","power_kw":50,"phase":"3-phase","active":true,"source_url":"https://solinved.com/urunler/kategori/inverter"},
+  {"code":"INV-SOLIS-060-3P","brand":"Solis","model":"Three Phase 60kW","category":"inverter","power_kw":60,"phase":"3-phase","active":true,"source_url":"https://solinved.com/urunler/kategori/inverter"},
+  {"code":"INV-SOLIS-110-3P","brand":"Solis","model":"Three Phase 110kW","category":"inverter","power_kw":110,"phase":"3-phase","active":true,"source_url":"https://solinved.com/urunler/kategori/inverter"},
+  {"code":"INV-SOLIS-125-3P","brand":"Solis","model":"Three Phase 125kW","category":"inverter","power_kw":125,"phase":"3-phase","active":true,"source_url":"https://solinved.com/urunler/kategori/inverter"},
+  {"code":"INV-DEYE-050-3P","brand":"Deye","model":"Three Phase 50kW","category":"inverter","power_kw":50,"phase":"3-phase","active":true,"source_url":"https://solinved.com/urunler/kategori/inverter"},
+  {"code":"INV-DEYE-080-HV","brand":"Deye","model":"Three Phase HV Hybrid 80kW","category":"inverter","power_kw":80,"phase":"3-phase","active":true,"source_url":"https://solinved.com/urunler/kategori/inverter"},
+  {"code":"INV-SMA-150-HIGHPOWER","brand":"SMA","model":"Highpower 150kW sınıfı","category":"inverter","power_kw":150,"phase":"3-phase","active":true,"verification":"market_class","source_url":"https://www.solargundem.com/"}
 ]
