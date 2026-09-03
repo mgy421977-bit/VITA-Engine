@@ -6,6 +6,9 @@
     "category": "inverter",
     "power_kw": 100,
     "efficiency": 98.7,
-    "price_try": 125000
+    "cost_price": 4000,
+    "cost_currency": "USD",
+    "price_type": "procurement_cost",
+    "active": true
   }
 ]
