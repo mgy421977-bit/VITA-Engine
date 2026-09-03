@@ -1,12 +1,25 @@
 [
-  {
-    "code": "PAN-ACS-620-001",
-    "brand": "ACS Energy",
-    "model": "620W Mono",
-    "category": "panel",
-    "power_w": 620,
-    "efficiency": 22.5,
-    "dimensions_mm": "2279x1134x35",
-    "price_try": 8500
-  }
+  {"code":"PAN-CW-M12-108TNBR-510","brand":"CW Enerji","model":"M12 108TNBR TOPCon 510W","category":"panel","power_w":510,"technology":"N-type TOPCon","cell_count":108,"country":"Türkiye","active":true,"source_url":"https://cw-enerji.com/tr/urunler/gunes-paneli"},
+  {"code":"PAN-CW-M12-108TNBR-535","brand":"CW Enerji","model":"M12 108TNBR TOPCon 535W","category":"panel","power_w":535,"technology":"N-type TOPCon","cell_count":108,"country":"Türkiye","active":true,"source_url":"https://cw-enerji.com/tr/urunler/gunes-paneli"},
+  {"code":"PAN-CW-M10-144TNB-590","brand":"CW Enerji","model":"M10 144TNB TOPCon 590W","category":"panel","power_w":590,"technology":"N-type TOPCon","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://cw-enerji.com/tr/urunler/gunes-paneli"},
+  {"code":"PAN-CW-M10-144TNB-620","brand":"CW Enerji","model":"M10 144TNB TOPCon 620W","category":"panel","power_w":620,"technology":"N-type TOPCon","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://cw-enerji.com/tr/urunler/gunes-paneli"},
+  {"code":"PAN-CW-M12-132TNB-715","brand":"CW Enerji","model":"M12 132TNB TOPCon 715W","category":"panel","power_w":715,"technology":"N-type TOPCon","cell_count":132,"country":"Türkiye","active":true,"source_url":"https://cw-enerji.com/tr/urunler/gunes-paneli"},
+  {"code":"PAN-HT-JUPITER-450","brand":"HT Solar","model":"Jupiter HT54-18X 450W","category":"panel","power_w":450,"efficiency":23.0,"technology":"N-type TOPCon Half-cut","cell_count":108,"country":"Türkiye","active":true,"source_url":"https://htsolar.com.tr/urunler/ht54-18x-n-black-frame"},
+  {"code":"PAN-HT-JUPITER-580","brand":"HT Solar","model":"Jupiter HT72-18X 580W","category":"panel","power_w":580,"efficiency":23.2,"technology":"N-type TOPCon Half-cut","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://htsolar.com.tr/urunler/ht72-18x-nd-double-glass"},
+  {"code":"PAN-HT-JUPITER-600","brand":"HT Solar","model":"Jupiter HT72-18X 600W","category":"panel","power_w":600,"efficiency":23.2,"technology":"N-type TOPCon Half-cut","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://htsolar.com.tr/urunler/ht72-18x-nd-double-glass"},
+  {"code":"PAN-HT-JUPITER-635","brand":"HT Solar","model":"Jupiter HT78-18X 635W","category":"panel","power_w":635,"efficiency":23.5,"technology":"N-type TOPCon Half-cut","cell_count":156,"country":"Türkiye","active":true,"source_url":"https://htsolar.com.tr/urunler/ht78-18x-nd-double-glass"},
+  {"code":"PAN-HT-JUPITER-655","brand":"HT Solar","model":"Jupiter HT78-18X 655W","category":"panel","power_w":655,"efficiency":23.5,"technology":"N-type TOPCon Half-cut","cell_count":156,"country":"Türkiye","active":true,"source_url":"https://htsolar.com.tr/urunler/ht78-18x-nd-double-glass"},
+  {"code":"PAN-KALYON-M10P-570","brand":"Kalyon PV","model":"M10Plus-144 TOPCon 570W","category":"panel","power_w":570,"efficiency":22.07,"technology":"N-type TOPCon Bifacial","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://cdn.kalyonpv.com/images/uploads/M10Plus-144-TOPCON-GG-2025-04-2278.pdf"},
+  {"code":"PAN-KALYON-M10P-580","brand":"Kalyon PV","model":"M10Plus-144 TOPCon 580W","category":"panel","power_w":580,"efficiency":22.45,"technology":"N-type TOPCon Bifacial","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://cdn.kalyonpv.com/images/uploads/M10Plus-144-TOPCON-GG-2025-04-2278.pdf"},
+  {"code":"PAN-KALYON-M10P-600","brand":"Kalyon PV","model":"M10Plus-144 TOPCon 600W","category":"panel","power_w":600,"efficiency":23.23,"technology":"N-type TOPCon Bifacial","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://cdn.kalyonpv.com/images/uploads/M10Plus-144-TOPCON-GG-2025-04-2278.pdf"},
+  {"code":"PAN-ALFA-A16S144T-580","brand":"Alfa Solar","model":"A16S144T TOPCon 580W","category":"panel","power_w":580,"efficiency":22.33,"technology":"N-type TOPCon Bifacial","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://www.alfasolarenerji.com/urunler/a16s144t-144-hucreli-topcon-paneller/"},
+  {"code":"PAN-ALFA-A16S144T-600","brand":"Alfa Solar","model":"A16S144T TOPCon 600W","category":"panel","power_w":600,"efficiency":23.09,"technology":"N-type TOPCon Bifacial","cell_count":144,"country":"Türkiye","active":true,"source_url":"https://www.alfasolarenerji.com/urunler/a16s144t-144-hucreli-topcon-paneller/"},
+  {"code":"PAN-SMART-9BB-450","brand":"Smart Güneş","model":"Bifacial Half-Cut 9BB 450W","category":"panel","power_w":450,"technology":"Mono PERC Bifacial Half-cut 9BB","country":"Türkiye","active":true,"source_url":"https://www.smartsolar.com.tr/pdf/Bifacial-Halfcut-cell-9bb-Panel-450-460.pdf"},
+  {"code":"PAN-SMART-9BB-455","brand":"Smart Güneş","model":"Bifacial Half-Cut 9BB 455W","category":"panel","power_w":455,"technology":"Mono PERC Bifacial Half-cut 9BB","country":"Türkiye","active":true,"source_url":"https://www.smartsolar.com.tr/pdf/Bifacial-Halfcut-cell-9bb-Panel-450-460.pdf"},
+  {"code":"PAN-SMART-9BB-460","brand":"Smart Güneş","model":"Bifacial Half-Cut 9BB 460W","category":"panel","power_w":460,"technology":"Mono PERC Bifacial Half-cut 9BB","country":"Türkiye","active":true,"source_url":"https://www.smartsolar.com.tr/pdf/Bifacial-Halfcut-cell-9bb-Panel-450-460.pdf"},
+  {"code":"PAN-TOMMATECH-550","brand":"TommaTech","model":"Mono PERC 550W sınıfı","category":"panel","power_w":550,"technology":"Mono PERC","country":"Türkiye","active":true,"verification":"market_range","source_url":"https://www.piagrid.com/rehber/perc-gunes-paneli"},
+  {"code":"PAN-TOMMATECH-580","brand":"TommaTech","model":"Mono PERC 580W sınıfı","category":"panel","power_w":580,"technology":"Mono PERC","country":"Türkiye","active":true,"verification":"market_range","source_url":"https://www.piagrid.com/rehber/perc-gunes-paneli"},
+  {"code":"PAN-ANKARASOLAR-450","brand":"Ankara Solar","model":"Mono PERC 450W sınıfı","category":"panel","power_w":450,"technology":"Mono PERC","country":"Türkiye","active":true,"verification":"market_range","source_url":"https://www.piagrid.com/rehber/perc-gunes-paneli"},
+  {"code":"PAN-ANKARASOLAR-550","brand":"Ankara Solar","model":"Mono PERC 550W sınıfı","category":"panel","power_w":550,"technology":"Mono PERC","country":"Türkiye","active":true,"verification":"market_range","source_url":"https://www.piagrid.com/rehber/perc-gunes-paneli"},
+  {"code":"PAN-ACS-620-001","brand":"ACS Energy","model":"620W Mono","category":"panel","power_w":620,"efficiency":22.5,"dimensions_mm":"2279x1134x35","country":"Türkiye","active":true,"verification":"internal_catalog"}
 ]
