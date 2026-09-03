@@ -1,0 +1,13 @@
+{
+  "INV-HUA-100-001": {
+    "label": "Huawei SUN2000-100KTL",
+    "unit": "adet",
+    "price": 4000,
+    "currency": "USD",
+    "category": "GES",
+    "module": "PRODUCT",
+    "active": true,
+    "source": "Vitavolt",
+    "price_type": "procurement_cost"
+  }
+}
