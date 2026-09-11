@@ -1,6 +1,8 @@
+import hashlib
 import json
 import os
 import queue
+import re
 import threading
 import time
 import tkinter as tk
@@ -10,7 +12,7 @@ from tkinter import ttk, messagebox
 import numpy as np
 import soundcard as sc
 
-from speaker_id import PROFILE_DIR, SpeakerIdentifier
+from speaker_id import SpeakerIdentifier
 
 APP_TITLE = "VITA Live Translate — Offline"
 SAMPLE_RATE = 16000
@@ -22,6 +24,13 @@ MIN_RMS = 0.004
 MODEL_NAME = os.getenv("VITA_WHISPER_MODEL", "base")
 DATA_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "VITA" / "LiveTranslate"
 MEMORY_FILE = DATA_DIR / "learned_glossary.json"
+ZOOM_ROOTS = [
+    Path.home() / "Documents" / "Zoom",
+    Path.home() / "Downloads",
+    Path.home() / "Desktop",
+    Path.home() / "Videos" / "Zoom",
+]
+ZOOM_LINKS_FILE = DATA_DIR / "zoom_participant_links.json"
 
 
 class LocalBrain:
@@ -148,6 +157,24 @@ class LocalBrain:
     def identify_speaker(self, audio):
         return self.speakers.identify(audio)
 
+    def translate_text(self, text, source_hint, target):
+        text = " ".join(str(text).split()).strip()
+        if not text:
+            return ""
+        dst_code = "tr" if target == "Türkçe" else "en"
+        src_code = {"Türkçe": "tr", "English": "en"}.get(source_hint)
+        if not src_code:
+            src_code = "en" if dst_code == "tr" else "tr"
+        if src_code == dst_code:
+            translated = text
+        else:
+            key = f"{src_code}->{dst_code}:{text.lower()}"
+            translated = self.memory.get(key)
+            if translated is None:
+                translated = self._translation_model(src_code, dst_code).translate(text)
+                self.learn(text, translated, src_code, dst_code)
+        return translated
+
 
 class TranslatorApp:
     def __init__(self, root):
@@ -157,6 +184,9 @@ class TranslatorApp:
         self.root.minsize(900, 650)
         self.running = False
         self.enrolling = False
+        self.zoom_running = False
+        self.zoom_offsets = {}
+        self.zoom_links = self._load_zoom_links()
         self.audio_q = queue.Queue(maxsize=8)
         self.audio_buffer = np.empty((0,), dtype=np.float32)
         self.buffer_lock = threading.Lock()
@@ -171,6 +201,7 @@ class TranslatorApp:
         self._refresh_speakers()
         self._refresh_profiles()
         self.root.protocol("WM_DELETE_WINDOW", self.stop)
+        self.root.after(450, self._ask_zoom_consent)
 
     def _set_status(self, text):
         self.root.after(0, lambda: self.status.set(text))
@@ -179,27 +210,20 @@ class TranslatorApp:
         outer = ttk.Frame(self.root, padding=14)
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="VITA Live Translate", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(
-            outer,
-            text="Zoom / toplantı sesini yakalar → yerel konuşma tanıma → konuşmacı adı → yerel çeviri → altyazı. OpenRouter/API yok.",
-        ).pack(anchor="w", pady=(2, 12))
-
+        ttk.Label(outer, text="Zoom / toplantı sesini yakalar → yerel konuşma tanıma → konuşmacı adı → yerel çeviri → altyazı. OpenRouter/API yok.").pack(anchor="w", pady=(2, 12))
         settings = ttk.LabelFrame(outer, text="Ayarlar", padding=10)
         settings.pack(fill="x")
         ttk.Label(settings, text="Kaynak dil").grid(row=0, column=0, sticky="w", pady=5)
         ttk.Combobox(settings, textvariable=self.source_lang, values=["Auto", "Türkçe", "English"], state="readonly", width=18).grid(row=0, column=1, sticky="w")
         ttk.Label(settings, text="Hedef dil").grid(row=0, column=2, sticky="e", padx=8)
         ttk.Combobox(settings, textvariable=self.target_lang, values=["Türkçe", "English"], state="readonly", width=18).grid(row=0, column=3, sticky="w")
-
         ttk.Label(settings, text="Ses kaynağı").grid(row=1, column=0, sticky="w", pady=5)
         self.speaker_box = ttk.Combobox(settings, textvariable=self.speaker, state="readonly", width=60)
         self.speaker_box.grid(row=1, column=1, columnspan=2, sticky="ew")
         ttk.Button(settings, text="Yenile", command=self._refresh_speakers).grid(row=1, column=3, padx=8)
         settings.columnconfigure(1, weight=1)
-
         ttk.Label(settings, text=f"Whisper: {MODEL_NAME}").grid(row=2, column=0, sticky="w", pady=5)
         ttk.Label(settings, text="Live chunk: 0,8 sn · STT pencere: 2,4 sn · Speaker pencere: 1,6 sn").grid(row=2, column=1, columnspan=3, sticky="w")
-
         people = ttk.LabelFrame(outer, text="Katılımcı / Konuşmacı Hafızası", padding=10)
         people.pack(fill="x", pady=(10, 0))
         ttk.Label(people, text="İsim").grid(row=0, column=0, sticky="w")
@@ -212,8 +236,7 @@ class TranslatorApp:
         self.profile_label.grid(row=1, column=1, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Label(people, text="Eşik").grid(row=2, column=0, sticky="w", pady=(8, 0))
         ttk.Scale(people, from_=0.55, to=0.90, variable=self.threshold, orient="horizontal", length=220).grid(row=2, column=1, sticky="w", pady=(8, 0))
-        ttk.Label(people, textvariable=tk.StringVar(value="0,70 = dengeli eşik")).grid(row=2, column=2, columnspan=2, sticky="w", pady=(8, 0))
-
+        ttk.Label(people, text="0,70 = dengeli eşik").grid(row=2, column=2, columnspan=2, sticky="w", pady=(8, 0))
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=10)
         self.start_btn = ttk.Button(buttons, text="▶ Canlı Çeviriyi Başlat", command=self.start)
@@ -221,7 +244,6 @@ class TranslatorApp:
         self.stop_btn = ttk.Button(buttons, text="■ Durdur", command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
         ttk.Label(buttons, textvariable=self.status).pack(side="right")
-
         panes = ttk.Panedwindow(outer, orient="horizontal")
         panes.pack(fill="both", expand=True)
         src_frame = ttk.Labelframe(panes, text="Canlı duyulan", padding=8)
@@ -232,12 +254,119 @@ class TranslatorApp:
         self.source_text.pack(fill="both", expand=True)
         self.target_text = tk.Text(dst_frame, wrap="word", font=("Segoe UI", 12), state="disabled")
         self.target_text.pack(fill="both", expand=True)
+        ttk.Label(outer, text=("Gizlilik: Ham ses kalıcı olarak kaydedilmez. Konuşmacı profillerinde yalnızca yerel embedding + verilen isim tutulur. Zoom dosyaları yalnızca kullanıcı onayıyla izlenir; internet yalnızca eksik modelleri ilk kez indirmek için kullanılır."), wraplength=980).pack(anchor="w", pady=(10, 0))
 
-        ttk.Label(
-            outer,
-            text="Gizlilik: Ham ses kalıcı olarak kaydedilmez. Konuşmacı profillerinde yalnızca ses embedding'i + kullanıcının verdiği isim tutulur. Modeller bir kez indirildikten sonra işlem yerelde yapılır.",
-            wraplength=980,
-        ).pack(anchor="w", pady=(10, 0))
+    def _ask_zoom_consent(self):
+        use_zoom = messagebox.askyesno(
+            "VITA Live Translate",
+            "Zoom / toplantı için canlı tercümeyi etkinleştirmek ister misiniz?\n\n"
+            "Onay verirseniz erişilebilen yerel Zoom transkript dosyaları izlenir. "
+            "Konuşmacı isimleri kişi bazlı yerel hafızaya bağlanır ve çeviri yerel yapılır.\n\n"
+            "Ham ses buluta gönderilmez.",
+            parent=self.root,
+        )
+        if use_zoom:
+            self.zoom_running = True
+            self._set_status("Zoom yerel transcript bağlantısı aktif — dosyalar bekleniyor…")
+            threading.Thread(target=self._zoom_file_loop, daemon=True).start()
+        else:
+            self._set_status("Zoom otomatik tercümesi kapalı.")
+
+    def _load_zoom_links(self):
+        try:
+            if ZOOM_LINKS_FILE.exists():
+                data = json.loads(ZOOM_LINKS_FILE.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+        return {}
+
+    def _save_zoom_links(self):
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = ZOOM_LINKS_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.zoom_links, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(ZOOM_LINKS_FILE)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _person_id(name):
+        value = " ".join(name.strip().lower().split())
+        return "local-" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+    @staticmethod
+    def _speaker_line(line):
+        match = re.match(r"^\s*([^:]{1,80})\s*:\s*(.+)$", line)
+        if match:
+            return match.group(1).strip(), match.group(2).strip()
+        return "Transcript", line.strip()
+
+    def _zoom_text_files(self):
+        found = []
+        for root in ZOOM_ROOTS:
+            if not root.exists():
+                continue
+            try:
+                for p in root.rglob("*"):
+                    if p.is_file() and p.suffix.lower() in {".vtt", ".txt", ".srt"}:
+                        found.append(p)
+            except (OSError, PermissionError):
+                continue
+        found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return found[:80]
+
+    def _record_zoom_link(self, file_path, name):
+        pid = self._person_id(name)
+        item = self.zoom_links.setdefault(pid, {
+            "person_id": pid,
+            "display_name": name,
+            "zoom_user_id": None,
+            "files": [],
+            "messages": 0,
+        })
+        item["display_name"] = name
+        item["messages"] += 1
+        if file_path not in item["files"]:
+            item["files"].append(file_path)
+        self._save_zoom_links()
+        return pid
+
+    def _zoom_file_loop(self):
+        while self.zoom_running:
+            for path in self._zoom_text_files():
+                key = str(path)
+                try:
+                    size = path.stat().st_size
+                    offset = self.zoom_offsets.get(key, 0)
+                    if size < offset:
+                        offset = 0
+                    if size == offset:
+                        continue
+                    with path.open("r", encoding="utf-8", errors="ignore") as f:
+                        f.seek(offset)
+                        data = f.read()
+                        self.zoom_offsets[key] = f.tell()
+                except (OSError, UnicodeError):
+                    continue
+                for raw in data.splitlines():
+                    line = raw.strip()
+                    if not line or line.startswith("WEBVTT") or "-->" in line or re.fullmatch(r"\d+", line):
+                        continue
+                    name, text = self._speaker_line(line)
+                    if not text:
+                        continue
+                    pid = self._record_zoom_link(key, name)
+                    try:
+                        translated = self.brain.translate_text(text, self.source_lang.get(), self.target_lang.get())
+                    except Exception as exc:
+                        self._set_status(f"Yerel Zoom çeviri hatası: {exc}")
+                        continue
+                    self.root.after(0, lambda n=name, p=pid, t=text: self._append(self.source_text, f"[{n} · {p}] {t}"))
+                    self.root.after(0, lambda n=name, t=translated: self._append(self.target_text, f"[{n}] {t}"))
+                    self._set_status(f"● CANLI — {name}")
+            time.sleep(1.5)
 
     def _refresh_speakers(self):
         try:
@@ -251,7 +380,7 @@ class TranslatorApp:
 
     def _refresh_profiles(self):
         names = self.brain.speakers.known_names()
-        self.profile_label.configure(text=", ".join(names) if names else "Henüz kayıt yok — katılımcıları tek tek tanıtın.")
+        self.profile_label.configure(text=", ".join(names) if names else "Henüz kayıt yok — ilk konuşmacıyı tanıtın.")
 
     def _append(self, widget, text):
         widget.configure(state="normal")
@@ -320,6 +449,7 @@ class TranslatorApp:
 
     def stop(self):
         self.running = False
+        self.zoom_running = False
         self.start_btn.configure(state="normal")
         self.stop_btn.configure(state="disabled")
         self.status.set("Durduruldu.")
