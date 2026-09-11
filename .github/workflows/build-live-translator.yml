@@ -1,4 +1,4 @@
-name: Build VITA Live Translate
+name: Build VITA Live Translate Offline
 
 on:
   push:
