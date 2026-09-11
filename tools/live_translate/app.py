@@ -10,11 +10,14 @@ from tkinter import ttk, messagebox
 import numpy as np
 import soundcard as sc
 
+from speaker_id import PROFILE_DIR, SpeakerIdentifier
+
 APP_TITLE = "VITA Live Translate — Offline"
 SAMPLE_RATE = 16000
 CHANNELS = 1
 CAPTURE_CHUNK_SECONDS = 0.8
-TRANSCRIBE_WINDOW_SECONDS = 3.2
+TRANSCRIBE_WINDOW_SECONDS = 2.4
+SPEAKER_WINDOW_SECONDS = 1.6
 MIN_RMS = 0.004
 MODEL_NAME = os.getenv("VITA_WHISPER_MODEL", "base")
 DATA_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "VITA" / "LiveTranslate"
@@ -22,7 +25,7 @@ MEMORY_FILE = DATA_DIR / "learned_glossary.json"
 
 
 class LocalBrain:
-    """Offline STT + translation with a persistent local glossary."""
+    """Offline speech recognition, translation, memory and speaker ID."""
 
     def __init__(self, status_cb):
         self.status_cb = status_cb
@@ -30,6 +33,7 @@ class LocalBrain:
         self.translator_cache = {}
         self.memory = {}
         self.ready = False
+        self.speakers = SpeakerIdentifier(threshold=0.70)
         self._load_memory()
 
     def _status(self, text):
@@ -60,8 +64,7 @@ class LocalBrain:
             from faster_whisper import WhisperModel
         except ImportError as exc:
             raise RuntimeError("Yerel konuşma motoru yüklenemedi: faster-whisper") from exc
-
-        self._status(f"Yerel Whisper modeli hazırlanıyor: {MODEL_NAME} … İlk çalıştırmada internet gerekebilir.")
+        self._status(f"Yerel Whisper modeli hazırlanıyor: {MODEL_NAME} …")
         model_dir = DATA_DIR / "models" / MODEL_NAME
         model_dir.mkdir(parents=True, exist_ok=True)
         try:
@@ -72,9 +75,7 @@ class LocalBrain:
                 download_root=str(model_dir),
             )
         except Exception as exc:
-            raise RuntimeError(
-                "Whisper modeli yüklenemedi. İlk çalıştırmada internet bağlantısını açık tutup tekrar deneyin."
-            ) from exc
+            raise RuntimeError("Whisper modeli yüklenemedi. İlk çalıştırmada internet bağlantısını açıp tekrar deneyin.") from exc
         self.ready = True
         self._status("Offline konuşma motoru hazır.")
 
@@ -82,11 +83,7 @@ class LocalBrain:
         key = f"{src_code}->{dst_code}"
         if key in self.translator_cache:
             return self.translator_cache[key]
-        try:
-            from argostranslate import package, translate
-        except ImportError as exc:
-            raise RuntimeError("Yerel çeviri motoru yüklenemedi: argostranslate") from exc
-
+        from argostranslate import package, translate
         installed = translate.get_installed_languages()
         src = next((x for x in installed if x.code == src_code), None)
         dst = next((x for x in installed if x.code == dst_code), None)
@@ -94,21 +91,15 @@ class LocalBrain:
             self._status(f"Yerel çeviri modeli indiriliyor ({src_code} → {dst_code})…")
             try:
                 package.update_package_index()
-                candidates = [
-                    p for p in package.get_available_packages()
-                    if p.from_code == src_code and p.to_code == dst_code
-                ]
+                candidates = [p for p in package.get_available_packages() if p.from_code == src_code and p.to_code == dst_code]
                 if not candidates:
                     raise RuntimeError(f"Yerel çeviri paketi bulunamadı: {src_code}->{dst_code}")
                 package.install_from_path(candidates[0].download())
             except Exception as exc:
-                raise RuntimeError(
-                    f"İlk çeviri modeli kurulamadı ({src_code}->{dst_code}). İnternet bağlantısını kontrol edin."
-                ) from exc
+                raise RuntimeError(f"İlk çeviri modeli kurulamadı ({src_code}->{dst_code}).") from exc
             installed = translate.get_installed_languages()
             src = next(x for x in installed if x.code == src_code)
             dst = next(x for x in installed if x.code == dst_code)
-
         model = src.get_translation(dst)
         self.translator_cache[key] = model
         self._status("Offline çeviri motoru hazır.")
@@ -124,7 +115,6 @@ class LocalBrain:
         self.load()
         dst_code = "tr" if target == "Türkçe" else "en"
         requested_src = {"Türkçe": "tr", "English": "en"}.get(source_hint)
-
         segments, info = self.transcriber.transcribe(
             np.asarray(audio, dtype=np.float32),
             language=requested_src,
@@ -138,12 +128,10 @@ class LocalBrain:
         )
         source = " ".join(s.text.strip() for s in segments if s.text.strip()).strip()
         if not source:
-            return "", ""
-
+            return "", "", None
         src_code = info.language or requested_src
         if src_code not in ("tr", "en"):
-            raise RuntimeError(f"Algılanan dil desteklenmiyor: {src_code}")
-
+            return source, source, None
         if src_code == dst_code:
             translated = source
         else:
@@ -152,18 +140,24 @@ class LocalBrain:
             if translated is None:
                 translated = self._translation_model(src_code, dst_code).translate(source)
                 self.learn(source, translated, src_code, dst_code)
+        return source, translated, src_code
 
-        return source, translated
+    def enroll_speaker(self, name, audio):
+        return self.speakers.enroll(name, audio)
+
+    def identify_speaker(self, audio):
+        return self.speakers.identify(audio)
 
 
 class TranslatorApp:
     def __init__(self, root):
         self.root = root
         self.root.title(APP_TITLE)
-        self.root.geometry("980x680")
-        self.root.minsize(820, 580)
+        self.root.geometry("1060x760")
+        self.root.minsize(900, 650)
         self.running = False
-        self.audio_q = queue.Queue(maxsize=6)
+        self.enrolling = False
+        self.audio_q = queue.Queue(maxsize=8)
         self.audio_buffer = np.empty((0,), dtype=np.float32)
         self.buffer_lock = threading.Lock()
         self.brain = LocalBrain(self._set_status)
@@ -171,8 +165,11 @@ class TranslatorApp:
         self.target_lang = tk.StringVar(value="Türkçe")
         self.status = tk.StringVar(value="Hazır — tamamen yerel çalışma modu.")
         self.speaker = tk.StringVar()
+        self.person_name = tk.StringVar()
+        self.threshold = tk.DoubleVar(value=0.70)
         self._build_ui()
         self._refresh_speakers()
+        self._refresh_profiles()
         self.root.protocol("WM_DELETE_WINDOW", self.stop)
 
     def _set_status(self, text):
@@ -184,38 +181,38 @@ class TranslatorApp:
         ttk.Label(outer, text="VITA Live Translate", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(
             outer,
-            text="Zoom / toplantı sesini yakalar → RAM'de canlı akış → yerel Whisper → yerel çeviri → altyazı. OpenRouter yok.",
+            text="Zoom / toplantı sesini yakalar → yerel konuşma tanıma → konuşmacı adı → yerel çeviri → altyazı. OpenRouter/API yok.",
         ).pack(anchor="w", pady=(2, 12))
 
         settings = ttk.LabelFrame(outer, text="Ayarlar", padding=10)
         settings.pack(fill="x")
         ttk.Label(settings, text="Kaynak dil").grid(row=0, column=0, sticky="w", pady=5)
-        ttk.Combobox(
-            settings,
-            textvariable=self.source_lang,
-            values=["Auto", "Türkçe", "English"],
-            state="readonly",
-            width=18,
-        ).grid(row=0, column=1, sticky="w")
+        ttk.Combobox(settings, textvariable=self.source_lang, values=["Auto", "Türkçe", "English"], state="readonly", width=18).grid(row=0, column=1, sticky="w")
         ttk.Label(settings, text="Hedef dil").grid(row=0, column=2, sticky="e", padx=8)
-        ttk.Combobox(
-            settings,
-            textvariable=self.target_lang,
-            values=["Türkçe", "English"],
-            state="readonly",
-            width=18,
-        ).grid(row=0, column=3, sticky="w")
+        ttk.Combobox(settings, textvariable=self.target_lang, values=["Türkçe", "English"], state="readonly", width=18).grid(row=0, column=3, sticky="w")
 
         ttk.Label(settings, text="Ses kaynağı").grid(row=1, column=0, sticky="w", pady=5)
-        self.speaker_box = ttk.Combobox(settings, textvariable=self.speaker, state="readonly", width=58)
+        self.speaker_box = ttk.Combobox(settings, textvariable=self.speaker, state="readonly", width=60)
         self.speaker_box.grid(row=1, column=1, columnspan=2, sticky="ew")
         ttk.Button(settings, text="Yenile", command=self._refresh_speakers).grid(row=1, column=3, padx=8)
         settings.columnconfigure(1, weight=1)
 
         ttk.Label(settings, text=f"Whisper: {MODEL_NAME}").grid(row=2, column=0, sticky="w", pady=5)
-        ttk.Label(settings, text="Canlı pencere: 0,8 sn / çözümleme penceresi: 3,2 sn").grid(
-            row=2, column=1, columnspan=3, sticky="w", pady=5
-        )
+        ttk.Label(settings, text="Live chunk: 0,8 sn · STT pencere: 2,4 sn · Speaker pencere: 1,6 sn").grid(row=2, column=1, columnspan=3, sticky="w")
+
+        people = ttk.LabelFrame(outer, text="Katılımcı / Konuşmacı Hafızası", padding=10)
+        people.pack(fill="x", pady=(10, 0))
+        ttk.Label(people, text="İsim").grid(row=0, column=0, sticky="w")
+        ttk.Entry(people, textvariable=self.person_name, width=28).grid(row=0, column=1, sticky="w", padx=6)
+        self.enroll_btn = ttk.Button(people, text="🎙 Sesi Tanıt (3 sn)", command=self.enroll)
+        self.enroll_btn.grid(row=0, column=2, padx=6)
+        ttk.Button(people, text="Profilleri Yenile", command=self._refresh_profiles).grid(row=0, column=3, padx=6)
+        ttk.Label(people, text="Kayıtlı kişiler:").grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self.profile_label = ttk.Label(people, text="Henüz kayıt yok")
+        self.profile_label.grid(row=1, column=1, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(people, text="Eşik").grid(row=2, column=0, sticky="w", pady=(8, 0))
+        ttk.Scale(people, from_=0.55, to=0.90, variable=self.threshold, orient="horizontal", length=220).grid(row=2, column=1, sticky="w", pady=(8, 0))
+        ttk.Label(people, textvariable=tk.StringVar(value="0,70 = dengeli eşik")).grid(row=2, column=2, columnspan=2, sticky="w", pady=(8, 0))
 
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=10)
@@ -238,11 +235,8 @@ class TranslatorApp:
 
         ttk.Label(
             outer,
-            text=(
-                "Gizlilik: Ham ses kalıcı olarak kaydedilmez ve buluta gönderilmez. "
-                "İlk çalıştırmada gerekli yerel modeller indirilebilir; sonrasında internet olmadan çalışır."
-            ),
-            wraplength=920,
+            text="Gizlilik: Ham ses kalıcı olarak kaydedilmez. Konuşmacı profillerinde yalnızca ses embedding'i + kullanıcının verdiği isim tutulur. Modeller bir kez indirildikten sonra işlem yerelde yapılır.",
+            wraplength=980,
         ).pack(anchor="w", pady=(10, 0))
 
     def _refresh_speakers(self):
@@ -255,11 +249,60 @@ class TranslatorApp:
         except Exception as exc:
             self.status.set(f"Ses aygıtları okunamadı: {exc}")
 
+    def _refresh_profiles(self):
+        names = self.brain.speakers.known_names()
+        self.profile_label.configure(text=", ".join(names) if names else "Henüz kayıt yok — katılımcıları tek tek tanıtın.")
+
     def _append(self, widget, text):
         widget.configure(state="normal")
         widget.insert("end", text + "\n\n")
         widget.see("end")
         widget.configure(state="disabled")
+
+    def _capture_one(self, seconds):
+        speaker = next((s for s in sc.all_speakers() if s.name == self.speaker.get()), None)
+        if speaker is None:
+            raise RuntimeError("Seçili ses kaynağı bulunamadı.")
+        frames = int(SAMPLE_RATE * seconds)
+        with speaker.recorder(samplerate=SAMPLE_RATE, channels=CHANNELS, blocksize=0) as recorder:
+            audio = recorder.record(numframes=frames)
+        mono = np.asarray(audio, dtype=np.float32)
+        if mono.ndim > 1:
+            mono = mono.mean(axis=1)
+        return mono
+
+    def enroll(self):
+        if self.running:
+            messagebox.showwarning("Önce durdurun", "Konuşmacı tanıtımı yapılırken canlı çeviri çalışmamalı.")
+            return
+        name = self.person_name.get().strip()
+        if not name:
+            messagebox.showwarning("İsim gerekli", "Önce katılımcının adını yazın.")
+            return
+        if not self.speaker.get():
+            messagebox.showwarning("Ses kaynağı yok", "Zoom sesinin çıktığı hoparlörü seçin.")
+            return
+        self.enrolling = True
+        self.enroll_btn.configure(state="disabled")
+        self.status.set(f"{name} için 3 saniyelik ses örneği dinleniyor…")
+
+        def worker():
+            try:
+                time.sleep(0.4)
+                audio = self._capture_one(3.0)
+                rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
+                if rms < MIN_RMS:
+                    raise RuntimeError("Ses çok düşük. Katılımcının konuştuğundan emin olun.")
+                self.brain.enroll_speaker(name, audio)
+                self.root.after(0, self._refresh_profiles)
+                self._set_status(f"{name} kaydedildi. Artık sesi tanınabilir.")
+            except Exception as exc:
+                self._set_status(f"Konuşmacı tanıtma hatası: {exc}")
+            finally:
+                self.root.after(0, lambda: self.enroll_btn.configure(state="normal"))
+                self.enrolling = False
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def start(self):
         if not self.speaker.get():
@@ -293,8 +336,7 @@ class TranslatorApp:
                         mono = mono.mean(axis=1)
                     if mono.size == 0:
                         continue
-                    rms = float(np.sqrt(np.mean(np.square(mono))))
-                    if rms < MIN_RMS:
+                    if float(np.sqrt(np.mean(np.square(mono)))) < MIN_RMS:
                         continue
                     try:
                         self.audio_q.put(mono.copy(), timeout=0.2)
@@ -310,6 +352,7 @@ class TranslatorApp:
 
     def _translation_loop(self):
         target_frames = int(SAMPLE_RATE * TRANSCRIBE_WINDOW_SECONDS)
+        speaker_frames = int(SAMPLE_RATE * SPEAKER_WINDOW_SECONDS)
         while self.running:
             try:
                 audio = self.audio_q.get(timeout=0.5)
@@ -320,19 +363,20 @@ class TranslatorApp:
                 if self.audio_buffer.size < target_frames:
                     continue
                 window = self.audio_buffer[-target_frames:].copy()
-                self.audio_buffer = self.audio_buffer[-int(SAMPLE_RATE * 1.6):].copy()
-
+                speaker_audio = window[-speaker_frames:].copy()
+                self.audio_buffer = self.audio_buffer[-int(SAMPLE_RATE * 1.2):].copy()
             try:
-                self._set_status("Canlı konuşma çözülüyor…")
-                source, translated = self.brain.process(
-                    window,
-                    self.source_lang.get(),
-                    self.target_lang.get(),
-                )
+                self._set_status("● CANLI — konuşma çözülüyor ve konuşmacı belirleniyor…")
+                source, translated, _ = self.brain.process(window, self.source_lang.get(), self.target_lang.get())
                 if source and translated:
-                    self.root.after(0, lambda s=source: self._append(self.source_text, s))
-                    self.root.after(0, lambda t=translated: self._append(self.target_text, t))
-                    self._set_status("● CANLI — yerel çeviri aktif")
+                    name, score = self.brain.identify_speaker(speaker_audio)
+                    who = name if name else "Bilinmeyen konuşmacı"
+                    confidence = f" · {score:.2f}" if name else ""
+                    source_line = f"[{who}{confidence}] {source}"
+                    target_line = f"[{who}] {translated}"
+                    self.root.after(0, lambda s=source_line: self._append(self.source_text, s))
+                    self.root.after(0, lambda t=target_line: self._append(self.target_text, t))
+                    self._set_status("● CANLI — yerel çeviri + konuşmacı hafızası aktif")
             except Exception as exc:
                 self._set_status(f"Yerel motor hatası: {exc}")
                 time.sleep(0.5)
@@ -341,7 +385,7 @@ class TranslatorApp:
 def main():
     root = tk.Tk()
     try:
-        root.tk.call("tk", "scaling", 1.15)
+        root.tk.call("tk", "scaling", 1.12)
     except Exception:
         pass
     TranslatorApp(root)
