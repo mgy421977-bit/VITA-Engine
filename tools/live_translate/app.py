@@ -1,8 +1,12 @@
+import json
 import os
 import queue
+import tempfile
 import threading
 import time
 import tkinter as tk
+import wave
+from pathlib import Path
 from tkinter import ttk, messagebox
 
 import numpy as np
@@ -13,78 +17,107 @@ SAMPLE_RATE = 16000
 CHANNELS = 1
 CHUNK_SECONDS = 3.0
 MIN_RMS = 0.006
+DATA_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "VITA" / "LiveTranslate"
+MEMORY_FILE = DATA_DIR / "learned_glossary.json"
 
 
 class LocalBrain:
-    """Local-only speech/translation brain.
+    """Local-only speech/translation brain with persistent private memory.
 
     Models are downloaded once when internet is available and then reused
-    from the local cache. No OpenRouter, cloud API or API key is used.
+    locally. No OpenRouter, cloud API or API key is used. Learned glossary
+    entries stay on this Windows PC.
     """
 
     def __init__(self, status_cb):
         self.status_cb = status_cb
         self.transcriber = None
-        self.translator = None
+        self.translator_cache = {}
         self.memory = {}
         self.ready = False
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        self._load_memory()
 
     def _status(self, text):
         self.status_cb(text)
 
-    def load(self, source_hint, target):
-        if self.ready:
-            return
-        from faster_whisper import WhisperModel
+    def _load_memory(self):
+        try:
+            if MEMORY_FILE.exists():
+                self.memory = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            self.memory = {}
 
-        self._status("Yerel konuşma modeli hazırlanıyor… İlk çalıştırmada internet gerekebilir.")
-        self.transcriber = WhisperModel("small", device="cpu", compute_type="int8")
+    def _save_memory(self):
+        try:
+            tmp = MEMORY_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.memory, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(MEMORY_FILE)
+        except OSError:
+            pass
 
-        if target not in ("Türkçe", "English"):
-            raise RuntimeError("İlk offline sürüm Türkçe ve English çevirisini destekler.")
-
+    def _translation_model(self, src_code, dst_code):
+        key = f"{src_code}->{dst_code}"
+        if key in self.translator_cache:
+            return self.translator_cache[key]
         from argostranslate import package, translate
-        src_code = "tr" if source_hint == "Türkçe" else "en"
-        dst_code = "tr" if target == "Türkçe" else "en"
         installed = translate.get_installed_languages()
         src = next((x for x in installed if x.code == src_code), None)
         dst = next((x for x in installed if x.code == dst_code), None)
         if not src or not dst or not any(t.to_lang.code == dst_code for t in src.translations_from):
-            self._status("Yerel çeviri modeli indiriliyor…")
+            self._status(f"Yerel çeviri modeli indiriliyor ({src_code} → {dst_code})…")
             package.update_package_index()
             candidates = [p for p in package.get_available_packages()
                           if p.from_code == src_code and p.to_code == dst_code]
             if not candidates:
                 raise RuntimeError(f"Yerel çeviri paketi bulunamadı: {src_code}->{dst_code}")
             package.install_from_path(candidates[0].download())
-        installed = translate.get_installed_languages()
-        src = next(x for x in installed if x.code == src_code)
-        dst = next(x for x in installed if x.code == dst_code)
-        self.translator = src.get_translation(dst)
-        self.ready = True
-        self._status("Offline motor hazır — internet/API gerekmiyor.")
+            installed = translate.get_installed_languages()
+            src = next(x for x in installed if x.code == src_code)
+            dst = next(x for x in installed if x.code == dst_code)
+        model = src.get_translation(dst)
+        self.translator_cache[key] = model
+        return model
 
-    def learn(self, source, translated):
-        """Local session glossary. Nothing is uploaded or used for cloud training."""
+    def load(self):
+        if self.ready:
+            return
+        from faster_whisper import WhisperModel
+        self._status("Yerel konuşma modeli hazırlanıyor… İlk çalıştırmada internet gerekebilir.")
+        self.transcriber = WhisperModel("small", device="cpu", compute_type="int8")
+        self.ready = True
+        self._status("Offline konuşma motoru hazır.")
+
+    def learn(self, source, translated, src_code, dst_code):
         key = " ".join(source.lower().split())
         if key:
-            self.memory[key] = translated
+            self.memory[f"{src_code}->{dst_code}:{key}"] = translated
+            self._save_memory()
 
     def process(self, wav_path, source_hint, target):
-        if not self.ready:
-            self.load(source_hint, target)
-        language = {"Türkçe": "tr", "English": "en"}.get(source_hint)
-        segments, _ = self.transcriber.transcribe(
-            wav_path, language=language, vad_filter=True, beam_size=1
+        self.load()
+        dst_code = "tr" if target == "Türkçe" else "en"
+        requested_src = {"Türkçe": "tr", "English": "en"}.get(source_hint)
+        segments, info = self.transcriber.transcribe(
+            wav_path,
+            language=requested_src,
+            vad_filter=True,
+            beam_size=1,
         )
         source = " ".join(s.text.strip() for s in segments if s.text.strip()).strip()
         if not source:
             return "", ""
-        key = " ".join(source.lower().split())
-        translated = self.memory.get(key)
-        if translated is None:
-            translated = self.translator.translate(source)
-            self.learn(source, translated)
+        src_code = info.language or requested_src
+        if not src_code:
+            raise RuntimeError("Konuşma dili belirlenemedi.")
+        if src_code == dst_code:
+            translated = source
+        else:
+            key = f"{src_code}->{dst_code}:{' '.join(source.lower().split())}"
+            translated = self.memory.get(key)
+            if translated is None:
+                translated = self._translation_model(src_code, dst_code).translate(source)
+                self.learn(source, translated, src_code, dst_code)
         return source, translated
 
 
@@ -110,7 +143,6 @@ class TranslatorApp:
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="VITA Live Translate", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(outer, text="Zoom / toplantı sesini yakalar → yerel konuşma tanıma → yerel çeviri → ekranda altyazı. OpenRouter yok.").pack(anchor="w", pady=(2, 12))
-
         settings = ttk.LabelFrame(outer, text="Ayarlar", padding=10)
         settings.pack(fill="x")
         ttk.Label(settings, text="Kaynak dil").grid(row=0, column=0, sticky="w", pady=5)
@@ -122,7 +154,6 @@ class TranslatorApp:
         self.speaker_box.grid(row=1, column=1, columnspan=2, sticky="ew")
         ttk.Button(settings, text="Yenile", command=self._refresh_speakers).grid(row=1, column=3, padx=8)
         settings.columnconfigure(1, weight=1)
-
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=10)
         self.start_btn = ttk.Button(buttons, text="▶ Çeviriyi Başlat", command=self.start)
@@ -130,7 +161,6 @@ class TranslatorApp:
         self.stop_btn = ttk.Button(buttons, text="■ Durdur", command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
         ttk.Label(buttons, textvariable=self.status).pack(side="right")
-
         panes = ttk.Panedwindow(outer, orient="horizontal")
         panes.pack(fill="both", expand=True)
         src_frame = ttk.Labelframe(panes, text="Duyulan", padding=8)
@@ -141,7 +171,7 @@ class TranslatorApp:
         self.source_text.pack(fill="both", expand=True)
         self.target_text = tk.Text(dst_frame, wrap="word", font=("Segoe UI", 12), state="disabled")
         self.target_text.pack(fill="both", expand=True)
-        ttk.Label(outer, text="Gizlilik: Ham ses kaydedilmez ve çeviri buluta gönderilmez. İlk model kurulumu sırasında internet yalnızca model dosyalarını indirmek için kullanılır; model kurulduktan sonra uygulama tamamen offline çalışır.", wraplength=860).pack(anchor="w", pady=(10, 0))
+        ttk.Label(outer, text="Gizlilik: Ham ses kaydedilmez ve çeviri buluta gönderilmez. İlk model kurulumu sırasında internet yalnızca model dosyalarını indirmek için kullanılır; model kurulduktan sonra uygulama tamamen offline çalışır. Öğrenilen çeviri eşleşmeleri yalnızca bu bilgisayardaki yerel hafızaya kaydedilir.", wraplength=860).pack(anchor="w", pady=(10, 0))
 
     def _refresh_speakers(self):
         try:
@@ -196,8 +226,6 @@ class TranslatorApp:
             self.root.after(0, self.stop)
 
     def _translation_loop(self):
-        import tempfile
-        import wave
         while self.running:
             try:
                 audio = self.audio_q.get(timeout=0.5)
@@ -214,14 +242,11 @@ class TranslatorApp:
                     wf.setsampwidth(2)
                     wf.setframerate(SAMPLE_RATE)
                     wf.writeframes(pcm.tobytes())
-                src_hint = self.source_lang.get()
-                if src_hint == "Auto":
-                    src_hint = "English" if self.target_lang.get() == "Türkçe" else "Türkçe"
-                source, translated = self.brain.process(path, src_hint, self.target_lang.get())
+                source, translated = self.brain.process(path, self.source_lang.get(), self.target_lang.get())
                 if source and translated:
                     self.root.after(0, lambda s=source: self._append(self.source_text, s))
                     self.root.after(0, lambda t=translated: self._append(self.target_text, t))
-                    self.root.after(0, lambda: self.status.set("Offline canlı çeviri aktif."))
+                    self.root.after(0, lambda: self.status.set("Offline canlı çeviri aktif — yerel hafıza güncelleniyor."))
             except Exception as exc:
                 self.root.after(0, lambda e=str(exc): self.status.set(f"Yerel motor hatası: {e}"))
                 time.sleep(1.0)
