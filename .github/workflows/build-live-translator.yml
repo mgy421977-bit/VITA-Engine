@@ -33,7 +33,13 @@ jobs:
 
       - name: Build portable EXE
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name VITA-LiveTranslate tools/live_translate/app.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed `
+            --collect-all faster_whisper `
+            --collect-all ctranslate2 `
+            --collect-all argostranslate `
+            --collect-all soundcard `
+            --collect-all numpy `
+            --name VITA-LiveTranslate tools/live_translate/app.py
 
       - name: Package
         shell: pwsh
