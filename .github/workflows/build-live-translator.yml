@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feat/zoom-live-translator-portable
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
