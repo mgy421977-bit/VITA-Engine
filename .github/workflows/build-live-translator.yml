@@ -30,6 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r tools/live_translate/requirements.txt
           python -m pip install pyinstaller
+          python -m pip uninstall -y typing
 
       - name: Build portable EXE
         run: |
