@@ -2,17 +2,17 @@ import hashlib
 import json
 import os
 import queue
-import re
 import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk, messagebox
+from tkinter import messagebox, ttk
 
 import numpy as np
 import soundcard as sc
 
 from speaker_id import SpeakerIdentifier
+from zoom_bridge import ZoomBridge
 
 APP_TITLE = "VITA Live Translate — Offline"
 SAMPLE_RATE = 16000
@@ -24,17 +24,11 @@ MIN_RMS = 0.004
 MODEL_NAME = os.getenv("VITA_WHISPER_MODEL", "base")
 DATA_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "VITA" / "LiveTranslate"
 MEMORY_FILE = DATA_DIR / "learned_glossary.json"
-ZOOM_ROOTS = [
-    Path.home() / "Documents" / "Zoom",
-    Path.home() / "Downloads",
-    Path.home() / "Desktop",
-    Path.home() / "Videos" / "Zoom",
-]
 ZOOM_LINKS_FILE = DATA_DIR / "zoom_participant_links.json"
 
 
 class LocalBrain:
-    """Offline speech recognition, translation, memory and speaker ID."""
+    """Local STT, translation, glossary memory and fallback speaker ID."""
 
     def __init__(self, status_cb):
         self.status_cb = status_cb
@@ -84,7 +78,9 @@ class LocalBrain:
                 download_root=str(model_dir),
             )
         except Exception as exc:
-            raise RuntimeError("Whisper modeli yüklenemedi. İlk çalıştırmada internet bağlantısını açıp tekrar deneyin.") from exc
+            raise RuntimeError(
+                "Whisper modeli yüklenemedi. İlk çalıştırmada internet bağlantısını açıp tekrar deneyin."
+            ) from exc
         self.ready = True
         self._status("Offline konuşma motoru hazır.")
 
@@ -93,6 +89,7 @@ class LocalBrain:
         if key in self.translator_cache:
             return self.translator_cache[key]
         from argostranslate import package, translate
+
         installed = translate.get_installed_languages()
         src = next((x for x in installed if x.code == src_code), None)
         dst = next((x for x in installed if x.code == dst_code), None)
@@ -100,7 +97,10 @@ class LocalBrain:
             self._status(f"Yerel çeviri modeli indiriliyor ({src_code} → {dst_code})…")
             try:
                 package.update_package_index()
-                candidates = [p for p in package.get_available_packages() if p.from_code == src_code and p.to_code == dst_code]
+                candidates = [
+                    p for p in package.get_available_packages()
+                    if p.from_code == src_code and p.to_code == dst_code
+                ]
                 if not candidates:
                     raise RuntimeError(f"Yerel çeviri paketi bulunamadı: {src_code}->{dst_code}")
                 package.install_from_path(candidates[0].download())
@@ -151,12 +151,6 @@ class LocalBrain:
                 self.learn(source, translated, src_code, dst_code)
         return source, translated, src_code
 
-    def enroll_speaker(self, name, audio):
-        return self.speakers.enroll(name, audio)
-
-    def identify_speaker(self, audio):
-        return self.speakers.identify(audio)
-
     def translate_text(self, text, source_hint, target):
         text = " ".join(str(text).split()).strip()
         if not text:
@@ -184,8 +178,6 @@ class TranslatorApp:
         self.root.minsize(900, 650)
         self.running = False
         self.enrolling = False
-        self.zoom_running = False
-        self.zoom_offsets = {}
         self.zoom_links = self._load_zoom_links()
         self.audio_q = queue.Queue(maxsize=8)
         self.audio_buffer = np.empty((0,), dtype=np.float32)
@@ -193,15 +185,20 @@ class TranslatorApp:
         self.brain = LocalBrain(self._set_status)
         self.source_lang = tk.StringVar(value="Auto")
         self.target_lang = tk.StringVar(value="Türkçe")
-        self.status = tk.StringVar(value="Hazır — tamamen yerel çalışma modu.")
+        self.status = tk.StringVar(value="Hazır — Zoom bekleniyor. Yerel çalışma modu.")
         self.speaker = tk.StringVar()
         self.person_name = tk.StringVar()
         self.threshold = tk.DoubleVar(value=0.70)
         self._build_ui()
         self._refresh_speakers()
         self._refresh_profiles()
-        self.root.protocol("WM_DELETE_WINDOW", self.stop)
-        self.root.after(450, self._ask_zoom_consent)
+        self.zoom_bridge = ZoomBridge(
+            on_zoom_detected=self._request_zoom_consent,
+            on_caption=self._handle_zoom_caption,
+            on_status=self._set_status,
+        )
+        self.zoom_bridge.start()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def _set_status(self, text):
         self.root.after(0, lambda: self.status.set(text))
@@ -210,20 +207,39 @@ class TranslatorApp:
         outer = ttk.Frame(self.root, padding=14)
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="VITA Live Translate", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Zoom / toplantı sesini yakalar → yerel konuşma tanıma → konuşmacı adı → yerel çeviri → altyazı. OpenRouter/API yok.").pack(anchor="w", pady=(2, 12))
+        ttk.Label(
+            outer,
+            text="Zoom / toplantı sesi veya erişilebilen Zoom transcript'i → yerel konuşma tanıma → kişi → yerel çeviri → altyazı. OpenRouter/API yok.",
+        ).pack(anchor="w", pady=(2, 12))
+
         settings = ttk.LabelFrame(outer, text="Ayarlar", padding=10)
         settings.pack(fill="x")
         ttk.Label(settings, text="Kaynak dil").grid(row=0, column=0, sticky="w", pady=5)
-        ttk.Combobox(settings, textvariable=self.source_lang, values=["Auto", "Türkçe", "English"], state="readonly", width=18).grid(row=0, column=1, sticky="w")
+        ttk.Combobox(
+            settings,
+            textvariable=self.source_lang,
+            values=["Auto", "Türkçe", "English"],
+            state="readonly",
+            width=18,
+        ).grid(row=0, column=1, sticky="w")
         ttk.Label(settings, text="Hedef dil").grid(row=0, column=2, sticky="e", padx=8)
-        ttk.Combobox(settings, textvariable=self.target_lang, values=["Türkçe", "English"], state="readonly", width=18).grid(row=0, column=3, sticky="w")
+        ttk.Combobox(
+            settings,
+            textvariable=self.target_lang,
+            values=["Türkçe", "English"],
+            state="readonly",
+            width=18,
+        ).grid(row=0, column=3, sticky="w")
         ttk.Label(settings, text="Ses kaynağı").grid(row=1, column=0, sticky="w", pady=5)
         self.speaker_box = ttk.Combobox(settings, textvariable=self.speaker, state="readonly", width=60)
         self.speaker_box.grid(row=1, column=1, columnspan=2, sticky="ew")
         ttk.Button(settings, text="Yenile", command=self._refresh_speakers).grid(row=1, column=3, padx=8)
         settings.columnconfigure(1, weight=1)
         ttk.Label(settings, text=f"Whisper: {MODEL_NAME}").grid(row=2, column=0, sticky="w", pady=5)
-        ttk.Label(settings, text="Live chunk: 0,8 sn · STT pencere: 2,4 sn · Speaker pencere: 1,6 sn").grid(row=2, column=1, columnspan=3, sticky="w")
+        ttk.Label(settings, text="Live chunk: 0,8 sn · STT pencere: 2,4 sn · Speaker fallback: 1,6 sn").grid(
+            row=2, column=1, columnspan=3, sticky="w"
+        )
+
         people = ttk.LabelFrame(outer, text="Katılımcı / Konuşmacı Hafızası", padding=10)
         people.pack(fill="x", pady=(10, 0))
         ttk.Label(people, text="İsim").grid(row=0, column=0, sticky="w")
@@ -235,8 +251,11 @@ class TranslatorApp:
         self.profile_label = ttk.Label(people, text="Henüz kayıt yok")
         self.profile_label.grid(row=1, column=1, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Label(people, text="Eşik").grid(row=2, column=0, sticky="w", pady=(8, 0))
-        ttk.Scale(people, from_=0.55, to=0.90, variable=self.threshold, orient="horizontal", length=220).grid(row=2, column=1, sticky="w", pady=(8, 0))
+        ttk.Scale(people, from_=0.55, to=0.90, variable=self.threshold, orient="horizontal", length=220).grid(
+            row=2, column=1, sticky="w", pady=(8, 0)
+        )
         ttk.Label(people, text="0,70 = dengeli eşik").grid(row=2, column=2, columnspan=2, sticky="w", pady=(8, 0))
+
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=10)
         self.start_btn = ttk.Button(buttons, text="▶ Canlı Çeviriyi Başlat", command=self.start)
@@ -244,6 +263,7 @@ class TranslatorApp:
         self.stop_btn = ttk.Button(buttons, text="■ Durdur", command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
         ttk.Label(buttons, textvariable=self.status).pack(side="right")
+
         panes = ttk.Panedwindow(outer, orient="horizontal")
         panes.pack(fill="both", expand=True)
         src_frame = ttk.Labelframe(panes, text="Canlı duyulan", padding=8)
@@ -254,23 +274,34 @@ class TranslatorApp:
         self.source_text.pack(fill="both", expand=True)
         self.target_text = tk.Text(dst_frame, wrap="word", font=("Segoe UI", 12), state="disabled")
         self.target_text.pack(fill="both", expand=True)
-        ttk.Label(outer, text=("Gizlilik: Ham ses kalıcı olarak kaydedilmez. Konuşmacı profillerinde yalnızca yerel embedding + verilen isim tutulur. Zoom dosyaları yalnızca kullanıcı onayıyla izlenir; internet yalnızca eksik modelleri ilk kez indirmek için kullanılır."), wraplength=980).pack(anchor="w", pady=(10, 0))
 
-    def _ask_zoom_consent(self):
-        use_zoom = messagebox.askyesno(
-            "VITA Live Translate",
-            "Zoom / toplantı için canlı tercümeyi etkinleştirmek ister misiniz?\n\n"
-            "Onay verirseniz erişilebilen yerel Zoom transkript dosyaları izlenir. "
-            "Konuşmacı isimleri kişi bazlı yerel hafızaya bağlanır ve çeviri yerel yapılır.\n\n"
-            "Ham ses buluta gönderilmez.",
-            parent=self.root,
-        )
-        if use_zoom:
-            self.zoom_running = True
-            self._set_status("Zoom yerel transcript bağlantısı aktif — dosyalar bekleniyor…")
-            threading.Thread(target=self._zoom_file_loop, daemon=True).start()
-        else:
-            self._set_status("Zoom otomatik tercümesi kapalı.")
+        ttk.Label(
+            outer,
+            text=(
+                "Gizlilik: Ham ses kalıcı olarak kaydedilmez. Speaker profillerinde yalnızca yerel embedding + isim tutulur. "
+                "Zoom dosyaları yalnızca açık kullanıcı onayıyla izlenir. İlk model/paket indirmelerinden sonra çeviri yerelde çalışır."
+            ),
+            wraplength=980,
+        ).pack(anchor="w", pady=(10, 0))
+
+    def _request_zoom_consent(self, message):
+        done = threading.Event()
+        result = {"value": False}
+
+        def ask():
+            result["value"] = messagebox.askyesno(
+                "VITA Live Translate",
+                f"{message}\n\n"
+                "Onay verirseniz erişilebilen yerel Zoom transcript/altyazı dosyaları izlenir. "
+                "Konuşmacı adı yerel kişi kimliğine bağlanır; çeviri cihaz üzerinde yapılır.\n\n"
+                "Ham ses buluta gönderilmez. Zoom'un yerel dosya/API tarafında user_id mevcutsa sonraki katmanda aynı kimliğe bağlanabilir.",
+                parent=self.root,
+            )
+            done.set()
+
+        self.root.after(0, ask)
+        done.wait(timeout=90)
+        return bool(result["value"])
 
     def _load_zoom_links(self):
         try:
@@ -293,80 +324,31 @@ class TranslatorApp:
 
     @staticmethod
     def _person_id(name):
-        value = " ".join(name.strip().lower().split())
-        return "local-" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+        normalized = " ".join(name.strip().lower().split())
+        return "local-" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
 
-    @staticmethod
-    def _speaker_line(line):
-        match = re.match(r"^\s*([^:]{1,80})\s*:\s*(.+)$", line)
-        if match:
-            return match.group(1).strip(), match.group(2).strip()
-        return "Transcript", line.strip()
-
-    def _zoom_text_files(self):
-        found = []
-        for root in ZOOM_ROOTS:
-            if not root.exists():
-                continue
-            try:
-                for p in root.rglob("*"):
-                    if p.is_file() and p.suffix.lower() in {".vtt", ".txt", ".srt"}:
-                        found.append(p)
-            except (OSError, PermissionError):
-                continue
-        found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        return found[:80]
-
-    def _record_zoom_link(self, file_path, name):
-        pid = self._person_id(name)
-        item = self.zoom_links.setdefault(pid, {
-            "person_id": pid,
-            "display_name": name,
-            "zoom_user_id": None,
-            "files": [],
-            "messages": 0,
-        })
+    def _handle_zoom_caption(self, participant_id, name, text):
+        item = self.zoom_links.setdefault(
+            participant_id,
+            {
+                "person_id": participant_id,
+                "display_name": name,
+                "zoom_user_id": None,
+                "files": [],
+                "messages": 0,
+            },
+        )
         item["display_name"] = name
         item["messages"] += 1
-        if file_path not in item["files"]:
-            item["files"].append(file_path)
         self._save_zoom_links()
-        return pid
-
-    def _zoom_file_loop(self):
-        while self.zoom_running:
-            for path in self._zoom_text_files():
-                key = str(path)
-                try:
-                    size = path.stat().st_size
-                    offset = self.zoom_offsets.get(key, 0)
-                    if size < offset:
-                        offset = 0
-                    if size == offset:
-                        continue
-                    with path.open("r", encoding="utf-8", errors="ignore") as f:
-                        f.seek(offset)
-                        data = f.read()
-                        self.zoom_offsets[key] = f.tell()
-                except (OSError, UnicodeError):
-                    continue
-                for raw in data.splitlines():
-                    line = raw.strip()
-                    if not line or line.startswith("WEBVTT") or "-->" in line or re.fullmatch(r"\d+", line):
-                        continue
-                    name, text = self._speaker_line(line)
-                    if not text:
-                        continue
-                    pid = self._record_zoom_link(key, name)
-                    try:
-                        translated = self.brain.translate_text(text, self.source_lang.get(), self.target_lang.get())
-                    except Exception as exc:
-                        self._set_status(f"Yerel Zoom çeviri hatası: {exc}")
-                        continue
-                    self.root.after(0, lambda n=name, p=pid, t=text: self._append(self.source_text, f"[{n} · {p}] {t}"))
-                    self.root.after(0, lambda n=name, t=translated: self._append(self.target_text, f"[{n}] {t}"))
-                    self._set_status(f"● CANLI — {name}")
-            time.sleep(1.5)
+        try:
+            translated = self.brain.translate_text(text, self.source_lang.get(), self.target_lang.get())
+        except Exception as exc:
+            self._set_status(f"Yerel Zoom çeviri hatası: {exc}")
+            return
+        self.root.after(0, lambda: self._append(self.source_text, f"[{name} · {participant_id}] {text}"))
+        self.root.after(0, lambda: self._append(self.target_text, f"[{name}] {translated}"))
+        self._set_status(f"● ZOOM CANLI — {name}")
 
     def _refresh_speakers(self):
         try:
@@ -374,13 +356,15 @@ class TranslatorApp:
             self.speaker_box["values"] = names
             if names and self.speaker.get() not in names:
                 self.speaker.set(names[0])
-            self.status.set(f"{len(names)} ses kaynağı bulundu.")
+            self.status.set(f"{len(names)} ses kaynağı bulundu. Zoom izleyicisi aktif.")
         except Exception as exc:
             self.status.set(f"Ses aygıtları okunamadı: {exc}")
 
     def _refresh_profiles(self):
         names = self.brain.speakers.known_names()
-        self.profile_label.configure(text=", ".join(names) if names else "Henüz kayıt yok — ilk konuşmacıyı tanıtın.")
+        zoom_names = sorted({v.get("display_name", "") for v in self.zoom_links.values() if v.get("display_name")})
+        parts = names + [n for n in zoom_names if n not in names]
+        self.profile_label.configure(text=", ".join(parts) if parts else "Henüz kayıt yok — ilk konuşmacıyı tanıtın.")
 
     def _append(self, widget, text):
         widget.configure(state="normal")
@@ -424,7 +408,7 @@ class TranslatorApp:
                     raise RuntimeError("Ses çok düşük. Katılımcının konuştuğundan emin olun.")
                 self.brain.enroll_speaker(name, audio)
                 self.root.after(0, self._refresh_profiles)
-                self._set_status(f"{name} kaydedildi. Artık sesi tanınabilir.")
+                self._set_status(f"{name} kaydedildi. Fallback konuşmacı tanıma hazır.")
             except Exception as exc:
                 self._set_status(f"Konuşmacı tanıtma hatası: {exc}")
             finally:
@@ -443,16 +427,22 @@ class TranslatorApp:
         self.audio_buffer = np.empty((0,), dtype=np.float32)
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        self.status.set("Canlı akış başlatılıyor…")
+        self.status.set("Canlı ses akışı başlatılıyor…")
         threading.Thread(target=self._capture_loop, daemon=True).start()
         threading.Thread(target=self._translation_loop, daemon=True).start()
 
     def stop(self):
         self.running = False
-        self.zoom_running = False
         self.start_btn.configure(state="normal")
         self.stop_btn.configure(state="disabled")
-        self.status.set("Durduruldu.")
+        self.status.set("Ses akışı durduruldu. Zoom dosya köprüsü çalışmaya devam ediyor.")
+
+    def close(self):
+        self.running = False
+        try:
+            self.zoom_bridge.stop()
+        finally:
+            self.root.destroy()
 
     def _capture_loop(self):
         try:
@@ -496,16 +486,14 @@ class TranslatorApp:
                 speaker_audio = window[-speaker_frames:].copy()
                 self.audio_buffer = self.audio_buffer[-int(SAMPLE_RATE * 1.2):].copy()
             try:
-                self._set_status("● CANLI — konuşma çözülüyor ve konuşmacı belirleniyor…")
+                self._set_status("● CANLI — konuşma çözülüyor ve konuşmacı fallback'i çalışıyor…")
                 source, translated, _ = self.brain.process(window, self.source_lang.get(), self.target_lang.get())
                 if source and translated:
-                    name, score = self.brain.identify_speaker(speaker_audio)
+                    name, score = self.brain.speakers.identify(speaker_audio)
                     who = name if name else "Bilinmeyen konuşmacı"
                     confidence = f" · {score:.2f}" if name else ""
-                    source_line = f"[{who}{confidence}] {source}"
-                    target_line = f"[{who}] {translated}"
-                    self.root.after(0, lambda s=source_line: self._append(self.source_text, s))
-                    self.root.after(0, lambda t=target_line: self._append(self.target_text, t))
+                    self.root.after(0, lambda s=f"[{who}{confidence}] {source}": self._append(self.source_text, s))
+                    self.root.after(0, lambda t=f"[{who}] {translated}": self._append(self.target_text, t))
                     self._set_status("● CANLI — yerel çeviri + konuşmacı hafızası aktif")
             except Exception as exc:
                 self._set_status(f"Yerel motor hatası: {exc}")
