@@ -1,13 +1,12 @@
 """Zoom desktop bridge for VITA Live Translate.
 
-This bridge never injects into Zoom or bypasses permissions. It watches for a
+The bridge never injects into Zoom or bypasses permissions. It watches for a
 running Zoom process and, after explicit user approval, discovers local Zoom
 recording/transcript files and builds a local participant/file manifest.
 
-When a Zoom transcript file is present, it can tail new caption lines. The
-bridge uses deterministic local participant IDs derived from Zoom display
-names when a native Zoom user_id is not available. Native RTMS can replace
-these IDs later without changing the local memory format.
+When a transcript file contains a speaker name, a deterministic local
+participant id is created. A future native Zoom user_id can replace the local
+id without changing the local memory schema.
 """
 
 from __future__ import annotations
@@ -16,15 +15,15 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Optional
 
 
-ZOOM_PROCESS_NAMES = {"zoom.exe", "zoom.exe *32"}
 POLL_SECONDS = 1.5
-SCAN_SECONDS = 2.0
+SCAN_SECONDS = 3.0
 TEXT_EXTENSIONS = {".vtt", ".txt", ".srt", ".json"}
 
 
@@ -48,18 +47,23 @@ class ZoomBridge:
 
     @staticmethod
     def _zoom_is_running() -> list[int]:
+        """Detect Zoom with Windows tasklist; no third-party process package."""
         try:
-            import psutil
-        except ImportError:
+            result = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq Zoom.exe", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
             return []
         pids: list[int] = []
-        for proc in psutil.process_iter(["pid", "name"]):
-            try:
-                name = (proc.info.get("name") or "").lower()
-                if name in ZOOM_PROCESS_NAMES or name == "zoom.exe":
-                    pids.append(int(proc.info["pid"]))
-            except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
-                continue
+        for line in result.stdout.splitlines():
+            match = re.search(r'"Zoom\.exe","(\d+)"', line, re.IGNORECASE)
+            if match:
+                pids.append(int(match.group(1)))
         return pids
 
     @staticmethod
@@ -134,7 +138,6 @@ class ZoomBridge:
 
     @staticmethod
     def _name_from_line(line: str) -> Optional[str]:
-        # Common WebVTT/SRT forms: "John Smith: text" or "John Smith -->".
         match = re.match(r"^\s*([^:]{1,80})\s*:\s*(.+)$", line)
         if match:
             name = match.group(1).strip()
@@ -156,7 +159,7 @@ class ZoomBridge:
         )
         return item
 
-    def _consume_file(self, path: Path) -> None:
+    def _consume_text_file(self, path: Path) -> None:
         key = str(path)
         try:
             size = path.stat().st_size
@@ -172,23 +175,16 @@ class ZoomBridge:
         except (OSError, UnicodeError):
             return
 
-        if not chunk.strip():
-            return
         for raw_line in chunk.splitlines():
             line = raw_line.strip()
-            if not line or line.startswith("WEBVTT") or "-->" in line:
-                continue
-            if re.fullmatch(r"\d+", line):
+            if not line or line.startswith("WEBVTT") or "-->" in line or re.fullmatch(r"\d+", line):
                 continue
             name = self._name_from_line(line)
             if name:
                 text = line.split(":", 1)[1].strip()
             else:
-                # Some local transcript formats only expose plain text. Keep
-                # the most recently known participant for that file when one
-                # exists; otherwise use a deterministic "Transcript" speaker.
-                participant_names = [p["display_name"] for p in self._participants.values()]
-                name = participant_names[0] if len(participant_names) == 1 else "Transcript"
+                names = [p["display_name"] for p in self._participants.values()]
+                name = names[0] if len(names) == 1 else "Transcript"
                 text = line
             if not text:
                 continue
@@ -197,6 +193,46 @@ class ZoomBridge:
             if str(path) not in participant["files"]:
                 participant["files"].append(str(path))
             self.on_caption(participant["local_id"], participant["display_name"], text)
+
+    def _consume_json_file(self, path: Path) -> None:
+        """Best-effort extraction of participant ids/names from local JSON exports."""
+        key = str(path)
+        try:
+            size = path.stat().st_size
+            offset = self._watched_files.get(key, 0)
+            if size == offset and key in self._watched_files:
+                return
+            data = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
+            self._watched_files[key] = size
+        except (OSError, UnicodeError, ValueError):
+            return
+
+        def walk(obj):
+            if isinstance(obj, dict):
+                yield obj
+                for value in obj.values():
+                    yield from walk(value)
+            elif isinstance(obj, list):
+                for value in obj:
+                    yield from walk(value)
+
+        for item in walk(data):
+            name = item.get("user_name") or item.get("display_name") or item.get("displayName") or item.get("name")
+            user_id = item.get("user_id") or item.get("participant_id") or item.get("participantId") or item.get("userId")
+            text = item.get("text") or item.get("transcript") or item.get("content") or item.get("caption")
+            if not name or text is None:
+                continue
+            participant = self._participant(str(name))
+            if user_id is not None:
+                participant["zoom_user_id"] = str(user_id)
+            if str(path) not in participant["files"]:
+                participant["files"].append(str(path))
+
+    def _consume_file(self, path: Path) -> None:
+        if path.suffix.lower() == ".json":
+            self._consume_json_file(path)
+        else:
+            self._consume_text_file(path)
 
     def _select_session_dir(self) -> Optional[Path]:
         dirs = list(self._recent_session_dirs())
@@ -211,14 +247,14 @@ class ZoomBridge:
                 pid = pids[0]
                 if pid not in self._prompted_pids:
                     self._prompted_pids.add(pid)
-                    consented = bool(self.on_zoom_detected(f"Zoom algılandı (PID {pid}). Canlı tercüme başlatılsın mı?"))
+                    consented = bool(
+                        self.on_zoom_detected(f"Zoom algılandı (PID {pid}). Canlı tercüme başlatılsın mı?")
+                    )
                     if consented:
                         self._session_dir = self._select_session_dir()
-                        self.on_status("Zoom köprüsü aktif — yerel transkript/ses dosyaları aranıyor…")
+                        self.on_status("Zoom köprüsü aktif — yerel transkript/metadata dosyaları aranıyor…")
                         if self._session_dir:
                             self._write_manifest(self._session_dir)
-                        else:
-                            self.on_status("Henüz Zoom oturum dosyası bulunamadı; klasör oluştuğunda izlenecek.")
             if not pids:
                 consented = False
                 self._session_dir = None
@@ -227,8 +263,7 @@ class ZoomBridge:
 
             if consented and time.time() - last_scan >= SCAN_SECONDS:
                 last_scan = time.time()
-                files = self._discover_files()
-                for path in files:
+                for path in self._discover_files():
                     self._consume_file(path)
                 if self._session_dir:
                     self._write_manifest(self._session_dir)
