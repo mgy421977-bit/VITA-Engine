@@ -39,6 +39,8 @@ jobs:
             --collect-all argostranslate `
             --collect-all soundcard `
             --collect-all numpy `
+            --collect-all resemblyzer `
+            --collect-all torch `
             --name VITA-LiveTranslate tools/live_translate/app.py
 
       - name: Package
