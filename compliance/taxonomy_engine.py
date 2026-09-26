@@ -20,8 +20,7 @@ TaxonomyStatus = Literal[
 ]
 
 TAXONOMY_SOURCE = (
-    "https://www.lexpera.com.tr/resmi-gazete/metin/"
-    "turkiye-yesil-taksonomisi-yonetmeligi-33380"
+    "https://www.resmigazete.gov.tr/eskiler/2026/09/20260924-1.htm"
 )
 TAXONOMY_VERSION = "TR-GREEN-TAXONOMY-2026-09-24"
 
