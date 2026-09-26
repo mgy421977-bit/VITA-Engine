@@ -73,6 +73,24 @@ Manual mode keeps the user's selected products unchanged. Automatic mode evaluat
 - [ ] Digital Twin
 - [ ] VITA AI Assistant
 
+## Türkiye Yeşil Taksonomisi and TR ETS (2026)
+
+VITA Engine now treats the **Türkiye Yeşil Taksonomisi Yönetmeliği** (24 September 2026, Official Gazette No. 33380) and the **Türkiye Emisyon Ticaret Sistemi Yönetmeliği** (27 August 2026, Official Gazette No. 33353) as active regulatory boundaries.
+
+The Green Taxonomy boundary models the six environmental objectives and the three cumulative alignment conditions:
+1. significant contribution to at least one environmental objective,
+2. do no significant harm to the other objectives,
+3. minimum social safeguards.
+
+The engine intentionally fails closed when activity-level technical screening criteria are not present in a verified catalog. It does not invent conformity conclusions.
+
+The TR ETS pre-assessment distinguishes the regulation's capacity categories:
+- Category A: up to and including 50,000 tCO2e/year — not in the ETS scope on the capacity screen alone.
+- Category B: above 50,000 and up to 500,000 tCO2e/year — expert/activity-annex review required.
+- Category C: above 500,000 tCO2e/year — expert/activity-annex review required.
+
+Both outputs are **pre-assessments**, not legal permits, formal verification opinions, or final regulatory determinations.
+
 ## TEP and Emissions Compliance Engine
 
 The `compliance/` package converts company/facility energy consumption to TEP, evaluates energy-manager thresholds, performs a preliminary TR ETS scope check, and produces a remediation roadmap.
