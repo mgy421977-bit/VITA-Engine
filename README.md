@@ -46,32 +46,49 @@ The offline Windows client uses the same VITA catalog contract and ships with an
 
 Manual mode keeps the user's selected products unchanged. Automatic mode evaluates the active catalog products subject to site, transformer, sizing, production, and financial constraints.
 
-## Roadmap
+## Unified Energy Transition Assessment
 
-### VITA Engine v1.0 (MVP)
-- [x] GES Calculator
-- [x] BESS Calculator
-- [x] Rainwater Harvesting Calculator
-- [x] Grey Water Calculator
-- [x] Product Database
-- [x] BOM Generator
-- [x] Quote Generator
-- [x] PDF Report
+The `energy_transition/` package is the common assessment layer for turning individual engineering modules into a single transition study.
 
-### VITA Engine v2.0
-- [x] PVGIS / climate integration boundary
-- [x] ROI and finance boundary
-- [x] Product brand/model selection contract
-- [x] Excel procurement-cost update contract
-- [ ] Google Maps integration
-- [ ] Roof analysis
-- [ ] CRM integration
+```
+Company / Facility Data
+        │
+        ▼
+EnergyTransitionEngine
+        │
+        ├── Baseline
+        │   ├── Energy / TEP
+        │   └── Scope 1/2 boundary
+        │
+        ├── Regulatory
+        │   ├── Energy-manager rules
+        │   ├── TR ETS pre-assessment
+        │   └── Taxonomy boundary
+        │
+        ├── Opportunities
+        │   ├── GES
+        │   ├── BESS
+        │   ├── Efficiency
+        │   ├── EV
+        │   ├── Water
+        │   └── Carbon
+        │
+        ├── Scenarios
+        │   ├── LOW
+        │   ├── BALANCED
+        │   └── HIGH
+        │
+        ├── Feasibility
+        │   ├── Technical
+        │   ├── Financial
+        │   └── Regulatory
+        │
+        └── Roadmap
+```
 
-### VITA Engine v3.0
-- [ ] AI-supported product selection
-- [ ] Full project optimization
-- [ ] Digital Twin
-- [ ] VITA AI Assistant
+V1 intentionally does **not** invent CAPEX, OPEX, savings, payback, NPV, CO2 reduction, or technical sizing when the required calculation inputs/modules are missing. Such fields remain `None` and the feasibility layer records the missing inputs.
+
+This creates the common contract required for the next calculation modules to plug into one assessment instead of producing isolated reports.
 
 ## Türkiye Yeşil Taksonomisi and TR ETS (2026)
 
@@ -98,6 +115,35 @@ The `compliance/` package converts company/facility energy consumption to TEP, e
 Electricity TEP conversion follows `3.6 MJ/kWh ÷ 41.868 MJ/TEP`. Natural gas and other fuels require a validated coefficient or lower heating value instead of a silent generic assumption.
 
 Emission factors are versioned by year and connection point. If a factor is unavailable for a requested year, VITA returns an explicit error instead of silently substituting another year. TR ETS coverage remains subject to expert validation where activity annexes or transition provisions are involved.
+
+## Roadmap
+
+### VITA Engine v1.0 (MVP)
+- [x] GES Calculator
+- [x] BESS Calculator
+- [x] Rainwater Harvesting Calculator
+- [x] Grey Water Calculator
+- [x] Product Database
+- [x] BOM Generator
+- [x] Quote Generator
+- [x] PDF Report
+
+### VITA Engine v2.0
+- [x] PVGIS / climate integration boundary
+- [x] ROI and finance boundary
+- [x] Product brand/model selection contract
+- [x] Excel procurement-cost update contract
+- [x] Unified Energy Transition Assessment boundary
+- [ ] Google Maps integration
+- [ ] Roof analysis
+- [ ] CRM integration
+
+### VITA Engine v3.0
+- [ ] AI-supported product selection
+- [ ] Full project optimization
+- [ ] Digital Twin
+- [ ] VITA AI Assistant
+- [ ] Full automated transition optimization
 
 ## Contribution
 
