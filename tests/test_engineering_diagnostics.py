@@ -1,7 +1,10 @@
 import unittest
 
 from core.validation.engineering_checks import validate_engineering_result
-from core.validation.engineering_diagnostics import diagnose_engineering_result
+from core.validation.engineering_diagnostics import (
+    analyze_engineering_result,
+    diagnose_engineering_result,
+)
 
 
 class TestEngineeringDiagnostics(unittest.TestCase):
@@ -42,6 +45,18 @@ class TestEngineeringDiagnostics(unittest.TestCase):
         self.assertEqual(result["diagnoses"][0]["code"], "NEW_UNMAPPED_CODE")
         self.assertIn("No rule-based explanation", result["diagnoses"][0]["likely_cause"])
         self.assertFalse(result["root_cause_confirmed"])
+
+    def test_combined_analysis_validates_then_diagnoses(self):
+        result = analyze_engineering_result({
+            "capacity_kw": 100,
+            "specific_yield_kwh_per_kwp_year": 1500,
+            "annual_kwh": 100000,
+        })
+        self.assertFalse(result["validation"]["valid"])
+        self.assertEqual(
+            result["validation"]["issues"][0]["code"],
+            result["diagnostics"]["diagnoses"][0]["code"],
+        )
 
     def test_invalid_input_shape_is_rejected(self):
         with self.assertRaises(ValueError):
