@@ -11,6 +11,7 @@ from typing import Any
 from core.database.loader import get_panel, get_inverter
 from core.utils.converter import co2_savings, calculate_roi
 from core.utils.logger import log_info
+from core.validation.engineering_checks import validate_engineering_result
 
 
 class SolarEngine:
@@ -115,8 +116,17 @@ class SolarEngine:
             warnings.append("CO2 estimate omitted because no validated emissions factor was supplied.")
 
         if capex_try is not None and annual_savings_try is not None:
-            result["investment_try"] = round(self._positive("capex_try", capex_try), 2)
-            result["roi"] = calculate_roi(capex_try, annual_savings_try)
+            capex = self._positive("capex_try", capex_try)
+            savings = self._positive("annual_savings_try", annual_savings_try)
+            finance = calculate_roi(capex, savings)
+            result["investment_try"] = round(capex, 2)
+            result["capex_try"] = round(capex, 2)
+            result["annual_savings_try"] = round(savings, 2)
+            result["simple_payback_years"] = finance["payback_years"]
+            result["roi"] = finance
+        result["validation"] = validate_engineering_result(result)
+        if not result["validation"]["valid"]:
+            result["warnings"].append("Post-calculation validation found inconsistencies; engineering review is required.")
         log_info(f"Preliminary GES calculation completed for {location.strip()}")
         return result
 
