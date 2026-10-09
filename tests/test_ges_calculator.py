@@ -15,6 +15,7 @@ class TestGESCalculator(unittest.TestCase):
         self.assertIsNone(result["simple_payback_years"])
         self.assertIn("caller_supplied", result["assumptions"]["specific_yield_source"])
         self.assertTrue(result["validation"]["valid"])
+        self.assertEqual(result["diagnostics"]["diagnosis_count"], 0)
 
     def test_default_yield_is_disclosed_as_placeholder(self):
         result = calculate_ges(100)
