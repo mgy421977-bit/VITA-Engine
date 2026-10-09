@@ -25,6 +25,23 @@ class TestRepairAuditLog(unittest.TestCase):
             self.assertTrue(reopened.verify_chain()["valid"])
             self.assertEqual(reopened.verify_chain()["checked_events"], 2)
 
+    def test_memory_database_is_supported(self):
+        log = RepairAuditLog(":memory:")
+        log.append_event(workflow_id="wf-memory", event_type="test", actor="system")
+        self.assertEqual(len(log.list_events()), 1)
+        self.assertTrue(log.verify_chain()["valid"])
+
+    def test_rows_cannot_be_updated_or_deleted_through_normal_sql(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "audit.sqlite3"
+            log = RepairAuditLog(path)
+            log.append_event(workflow_id="wf-append-only", event_type="test", actor="system")
+            with sqlite3.connect(path) as connection:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("UPDATE repair_audit_events SET actor = 'changed'")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("DELETE FROM repair_audit_events")
+
     def test_payload_is_hashed_not_stored(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "audit.sqlite3"
@@ -45,6 +62,7 @@ class TestRepairAuditLog(unittest.TestCase):
             log = RepairAuditLog(path)
             log.append_event(workflow_id="wf-3", event_type="one", actor="system")
             with sqlite3.connect(path) as connection:
+                connection.execute("DROP TRIGGER repair_audit_no_update")
                 connection.execute(
                     "UPDATE repair_audit_events SET actor = ? WHERE sequence = 1",
                     ("tampered",),
