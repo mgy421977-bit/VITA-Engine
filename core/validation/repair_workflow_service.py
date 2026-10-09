@@ -29,7 +29,7 @@ class AuditedRepairWorkflow:
             workflow_id=self.workflow_id,
             event_type="review_prepared",
             actor="system",
-            metadata={"proposal_count": packet["proposal_count"], "workflow_version": packet["workflow_version"]},
+            metadata={"review_id": packet["review_id"], "source_result_sha256": packet["source_result_sha256"], "proposal_count": packet["proposal_count"], "workflow_version": packet["workflow_version"]},
             payload=result,
         )
         return packet
@@ -55,6 +55,8 @@ class AuditedRepairWorkflow:
             event_type="action_approved",
             actor=reviewer.strip(),
             metadata={
+                "review_id": approved["review_id"],
+                "source_result_sha256": approved["source_result_sha256"],
                 "issue_code": issue_code,
                 "action": action,
                 "rationale": rationale.strip(),
@@ -82,6 +84,10 @@ class AuditedRepairWorkflow:
             event_type="candidate_revalidated",
             actor=reviewer.strip(),
             metadata={
+                "review_id": result["review_id"],
+                "source_result_sha256": result["source_result_sha256"],
+                "candidate_result_sha256": result["candidate_result_sha256"],
+                "candidate_matches_source": result["candidate_matches_source"],
                 "candidate_accepted": result["candidate_accepted"],
                 "change_summary": change_summary.strip(),
                 "engineering_signoff_complete": False,
