@@ -74,11 +74,36 @@ class TestHumanApprovedRepairWorkflow(unittest.TestCase):
         )
         self.assertTrue(result["candidate_accepted"])
         self.assertEqual(result["workflow_status"], "candidate_revalidated")
+        self.assertFalse(result["candidate_matches_source"])
+        self.assertEqual(len(result["candidate_result_sha256"]), 64)
         self.assertFalse(result["original_result_modified"])
         self.assertFalse(result["repair_executed_by_software"])
         self.assertFalse(result["engineering_signoff_complete"])
         self.assertEqual(self.original, original_before)
         self.assertEqual(candidate["annual_kwh"], 150000)
+
+    def test_approval_is_bound_to_review_packet_and_source_digest(self):
+        approved = approve_repair_option(
+            self.packet,
+            issue_code="PRODUCTION_MISMATCH",
+            action="reconcile_capacity_yield_units",
+            reviewer="reviewer",
+            rationale="Verify the source calculation.",
+        )
+        proposal = next(p for p in approved["proposals"] if p["issue_code"] == "PRODUCTION_MISMATCH")
+        self.assertEqual(proposal["approval"]["review_id"], approved["review_id"])
+        self.assertEqual(proposal["approval"]["source_result_sha256"], approved["source_result_sha256"])
+        self.assertEqual(len(approved["source_result_sha256"]), 64)
+
+        tampered = copy.deepcopy(approved)
+        tampered["review_id"] = "different-review"
+        with self.assertRaises(ValueError):
+            revalidate_candidate(
+                tampered,
+                {"capacity_kw": 100, "specific_yield_kwh_per_kwp_year": 1500, "annual_kwh": 150000},
+                reviewer="reviewer",
+                change_summary="Recomputed from verified inputs.",
+            )
 
     def test_invalid_candidate_stays_blocked_for_review(self):
         approved = approve_repair_option(
