@@ -1,8 +1,6 @@
 """Opt-in orchestration that couples repair workflow steps to a persistent audit log."""
 from __future__ import annotations
 
-import hashlib
-import json
 import uuid
 from typing import Any
 
@@ -13,10 +11,6 @@ from core.validation.repair_workflow import (
     revalidate_candidate,
 )
 
-
-def _digest(value: Any) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 class AuditedRepairWorkflow:
@@ -36,7 +30,7 @@ class AuditedRepairWorkflow:
             event_type="review_prepared",
             actor="system",
             metadata={"proposal_count": packet["proposal_count"], "workflow_version": packet["workflow_version"]},
-            payload={"result_sha256": _digest(result)},
+            payload=result,
         )
         return packet
 
@@ -65,7 +59,7 @@ class AuditedRepairWorkflow:
                 "action": action,
                 "rationale": rationale.strip(),
             },
-            payload={"review_packet_sha256": _digest(approved)},
+            payload=approved,
         )
         return approved
 
@@ -92,6 +86,6 @@ class AuditedRepairWorkflow:
                 "change_summary": change_summary.strip(),
                 "engineering_signoff_complete": False,
             },
-            payload={"candidate_result_sha256": _digest(candidate_result)},
+            payload=candidate_result,
         )
         return result
