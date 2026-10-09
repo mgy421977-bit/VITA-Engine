@@ -44,6 +44,17 @@ class TestSolarEngine(unittest.TestCase):
 
     @patch("energy.solar.solar_engine.get_inverter", return_value={"power_kw": 100})
     @patch("energy.solar.solar_engine.get_panel", return_value={"power_w": 500})
+    @patch("energy.solar.solar_engine.get_inverter", return_value={"power_kw": 100})
+    @patch("energy.solar.solar_engine.get_panel", return_value={"power_w": 500})
+    def test_insufficient_roof_area_is_flagged_by_validation(self, _panel, _inverter):
+        result = SolarEngine().calculate_ges("İzmir", 1, 10)
+        self.assertEqual(result["capacity_kw"], 0.0)
+        self.assertFalse(result["validation"]["valid"])
+        self.assertIn(
+            "INVALID_CAPACITY",
+            [issue["code"] for issue in result["validation"]["issues"]],
+        )
+
     def test_finance_requires_both_inputs(self, _panel, _inverter):
         with self.assertRaisesRegex(ValueError, "supplied together"):
             SolarEngine().calculate_ges("İzmir", 200, 150, capex_try=1_000_000)
