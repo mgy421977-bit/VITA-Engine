@@ -68,14 +68,23 @@ class SolarEngine:
         usable_area = roof * usable_fraction
         panel_count = math.floor(usable_area / panel_area)
         if panel_count < 1:
-            return {
+            result = {
                 "location": location.strip(),
+                "roof_area_m2": roof,
+                "usable_roof_area_m2": round(usable_area, 2),
+                "daily_consumption_kwh": daily_use,
                 "capacity_kw": 0.0,
                 "num_panels": 0,
                 "annual_kwh": 0,
+                "specific_yield_kwh_per_kwp_year": yield_value,
                 "warnings": ["Usable roof area is insufficient for one assumed panel."],
                 "bom": {"panels": 0, "inverter": 0, "mc4": 0, "dc_cable_m": 0},
             }
+            result["validation"] = validate_engineering_result(result)
+            result["warnings"].append(
+                "A zero-capacity result is invalid for a PV installation; increase usable roof area or review the design."
+            )
+            return result
 
         capacity_kwp = panel_count * panel_power_w / 1000
         annual_kwh = capacity_kwp * yield_value
