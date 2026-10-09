@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.validation.engineering_checks import validate_engineering_result
+
 
 _DIAGNOSTICS: dict[str, tuple[str, str]] = {
     "NON_NUMERIC_FIELD": (
@@ -50,6 +52,15 @@ _DIAGNOSTICS: dict[str, tuple[str, str]] = {
         "Resolve the upstream error first, then rerun the calculation and validation.",
     ),
 }
+
+
+def analyze_engineering_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Run validation then explain each issue without mutating the original result."""
+    validation = validate_engineering_result(result)
+    return {
+        "validation": validation,
+        "diagnostics": diagnose_engineering_result(validation),
+    }
 
 
 def diagnose_engineering_result(validation: dict[str, Any]) -> dict[str, Any]:
