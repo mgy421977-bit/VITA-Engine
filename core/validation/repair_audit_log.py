@@ -124,7 +124,7 @@ class RepairAuditLog:
 
     def list_events(self, workflow_id: str | None = None) -> list[dict[str, Any]]:
         """Return stored events in append order, optionally filtered by workflow."""
-        with self._connect() as connection:
+        with self._connection() as connection:
             if workflow_id is None:
                 rows = connection.execute(
                     "SELECT * FROM repair_audit_events ORDER BY sequence"
