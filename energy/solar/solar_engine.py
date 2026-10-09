@@ -11,7 +11,7 @@ from typing import Any
 from core.database.loader import get_panel, get_inverter
 from core.utils.converter import co2_savings, calculate_roi
 from core.utils.logger import log_info
-from core.validation.engineering_checks import validate_engineering_result
+from core.validation.engineering_diagnostics import analyze_engineering_result
 
 
 class SolarEngine:
@@ -80,7 +80,9 @@ class SolarEngine:
                 "warnings": ["Usable roof area is insufficient for one assumed panel."],
                 "bom": {"panels": 0, "inverter": 0, "mc4": 0, "dc_cable_m": 0},
             }
-            result["validation"] = validate_engineering_result(result)
+            analysis = analyze_engineering_result(result)
+            result["validation"] = analysis["validation"]
+            result["diagnostics"] = analysis["diagnostics"]
             result["warnings"].append(
                 "A zero-capacity result is invalid for a PV installation; increase usable roof area or review the design."
             )
@@ -133,7 +135,9 @@ class SolarEngine:
             result["annual_savings_try"] = round(savings, 2)
             result["simple_payback_years"] = finance["payback_years"]
             result["roi"] = finance
-        result["validation"] = validate_engineering_result(result)
+        analysis = analyze_engineering_result(result)
+        result["validation"] = analysis["validation"]
+        result["diagnostics"] = analysis["diagnostics"]
         if not result["validation"]["valid"]:
             result["warnings"].append("Post-calculation validation found inconsistencies; engineering review is required.")
         log_info(f"Preliminary GES calculation completed for {location.strip()}")
