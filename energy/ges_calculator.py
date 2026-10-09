@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from core.validation.engineering_checks import validate_engineering_result
+
 
 DEFAULT_SPECIFIC_YIELD_KWH_PER_KWP_YEAR = 1400.0
 
@@ -98,6 +100,11 @@ def calculate_ges(
             "tariff escalation, tax, and discount rate are excluded."
         )
 
+    result["validation"] = validate_engineering_result(result)
+    if not result["validation"]["valid"]:
+        result["warnings"].append(
+            "Post-calculation validation found inconsistencies; engineering review is required."
+        )
     return result
 
 
