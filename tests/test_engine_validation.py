@@ -41,6 +41,8 @@ class TestSolarEngine(unittest.TestCase):
         self.assertIsNone(result["co2_tons_saved"])
         self.assertTrue(result["warnings"])
         self.assertTrue(result["validation"]["valid"])
+        self.assertEqual(result["diagnostics"]["diagnosis_count"], 0)
+        self.assertFalse(result["diagnostics"]["root_cause_confirmed"])
 
     @patch("energy.solar.solar_engine.get_inverter", return_value={"power_kw": 100})
     @patch("energy.solar.solar_engine.get_panel", return_value={"power_w": 500})
@@ -52,6 +54,11 @@ class TestSolarEngine(unittest.TestCase):
             "INVALID_CAPACITY",
             [issue["code"] for issue in result["validation"]["issues"]],
         )
+        self.assertEqual(
+            result["diagnostics"]["diagnoses"][0]["code"],
+            "INVALID_CAPACITY",
+        )
+        self.assertTrue(result["diagnostics"]["requires_engineering_review"])
 
     @patch("energy.solar.solar_engine.get_inverter", return_value={"power_kw": 100})
     @patch("energy.solar.solar_engine.get_panel", return_value={"power_w": 500})
