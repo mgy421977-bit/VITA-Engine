@@ -1,61 +1,139 @@
-# VITA Solar Engine v1.0
+"""Transparent first-pass rooftop PV sizing.
+
+This is a preliminary screening tool, not a construction design or bankable yield
+simulation. Roof usable area, product specs, yield and finance inputs are explicit.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
 
 from core.database.loader import get_panel, get_inverter
-from core.utils.converter import calculate_roi, co2_savings
+from core.utils.converter import co2_savings, calculate_roi
 from core.utils.logger import log_info
-from core.database.manager import db
-import math
+
 
 class SolarEngine:
     def __init__(self):
-        self.db = db
+        pass
 
-    def calculate_ges(self, location: str, roof_area_m2: float, daily_consumption_kwh: float, panel_code: str = "PAN-ACS-620-001", inverter_code: str = "INV-HUA-100-001"):
+    @staticmethod
+    def _positive(name: str, value: float, *, allow_zero: bool = False) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must be a finite {'non-negative' if allow_zero else 'positive'} number") from exc
+        if not math.isfinite(number) or (number < 0 if allow_zero else number <= 0):
+            raise ValueError(f"{name} must be a finite {'non-negative' if allow_zero else 'positive'} number")
+        return number
+
+    def calculate_ges(
+        self,
+        location: str,
+        roof_area_m2: float,
+        daily_consumption_kwh: float,
+        panel_code: str = "PAN-ACS-620-001",
+        inverter_code: str = "INV-HUA-100-001",
+        *,
+        usable_roof_fraction: float = 0.75,
+        panel_area_m2: float = 2.6,
+        specific_yield_kwh_per_kwp_year: float = 1400.0,
+        capex_try: float | None = None,
+        annual_savings_try: float | None = None,
+        emissions_factor_kg_per_kwh: float | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(location, str) or not location.strip():
+            raise ValueError("location must be a non-empty string")
+        roof = self._positive("roof_area_m2", roof_area_m2)
+        daily_use = self._positive("daily_consumption_kwh", daily_consumption_kwh)
+        usable_fraction = self._positive("usable_roof_fraction", usable_roof_fraction)
+        if usable_fraction > 1:
+            raise ValueError("usable_roof_fraction must be <= 1")
+        panel_area = self._positive("panel_area_m2", panel_area_m2)
+        yield_value = self._positive("specific_yield_kwh_per_kwp_year", specific_yield_kwh_per_kwp_year)
+        if (capex_try is None) != (annual_savings_try is None):
+            raise ValueError("capex_try and annual_savings_try must be supplied together")
+
         panel = get_panel(panel_code)
         inverter = get_inverter(inverter_code)
-
         if not panel or not inverter:
-            return {"error": "Product not found"}
+            return {"error": "Product not found", "warnings": ["Check product codes in the technical catalog."]}
+        try:
+            panel_power_w = self._positive("panel.power_w", panel["power_w"])
+            inverter_power_kw = self._positive("inverter.power_kw", inverter.get("power_kw", inverter.get("power_w", 0) / 1000))
+        except (KeyError, AttributeError, TypeError, ValueError) as exc:
+            return {"error": "Product specification missing or invalid", "details": str(exc)}
 
-        # Basic calculations
-        panel_power_kw = panel['power_w'] / 1000
-        num_panels = math.floor(roof_area_m2 / 2.6)  # approx 2.6m2 per panel
-        total_capacity_kw = num_panels * panel_power_kw
+        usable_area = roof * usable_fraction
+        panel_count = math.floor(usable_area / panel_area)
+        if panel_count < 1:
+            return {
+                "location": location.strip(),
+                "capacity_kw": 0.0,
+                "num_panels": 0,
+                "annual_kwh": 0,
+                "warnings": ["Usable roof area is insufficient for one assumed panel."],
+                "bom": {"panels": 0, "inverter": 0, "mc4": 0, "dc_cable_m": 0},
+            }
 
-        # Production estimate (Izmir avg ~1400-1600 kWh/kWp/year)
-        annual_production_kwh = total_capacity_kw * 1450
-        co2 = co2_savings(annual_production_kwh)
+        capacity_kwp = panel_count * panel_power_w / 1000
+        annual_kwh = capacity_kwp * yield_value
+        dc_ac_ratio = capacity_kwp / inverter_power_kw
+        warnings = [
+            "Preliminary estimate only: no site-specific weather, shading, tilt, azimuth, temperature, clipping, or electrical design model was run.",
+            f"Usable roof area assumed at {usable_fraction:.0%}; confirm setbacks, access paths, fire lanes, and structural constraints by survey.",
+            "Panel count and cable lengths are conceptual; BOM must be verified by an engineer after site survey.",
+        ]
+        if yield_value == 1400:
+            warnings.append("1,400 kWh/kWp/year is a generic placeholder, not a verified yield for this site.")
+        if dc_ac_ratio > 1.5:
+            warnings.append("DC/AC ratio exceeds 1.5; review inverter sizing, clipping and manufacturer limits.")
+        if annual_kwh > daily_use * 365 * 2:
+            warnings.append("Estimated annual generation exceeds twice the stated annual consumption; review sizing and export rules.")
 
-        # ROI stub
-        investment = total_capacity_kw * 12000  # rough TRY/kW
-        roi = calculate_roi(investment, annual_production_kwh * 1.5)  # rough savings
-
-        bom = self.generate_basic_bom(num_panels, total_capacity_kw)
-
-        result = {
-            "location": location,
-            "capacity_kw": round(total_capacity_kw, 2),
-            "num_panels": num_panels,
-            "annual_kwh": round(annual_production_kwh),
-            "co2_tons_saved": round(co2, 2),
-            "investment_try": round(investment),
-            "roi": roi,
-            "bom": bom
+        result: dict[str, Any] = {
+            "location": location.strip(),
+            "roof_area_m2": roof,
+            "usable_roof_area_m2": round(usable_area, 2),
+            "daily_consumption_kwh": daily_use,
+            "capacity_kw": round(capacity_kwp, 3),
+            "num_panels": panel_count,
+            "inverter_power_kw": round(inverter_power_kw, 3),
+            "dc_ac_ratio": round(dc_ac_ratio, 3),
+            "annual_kwh": round(annual_kwh),
+            "specific_yield_kwh_per_kwp_year": yield_value,
+            "co2_tons_saved": None,
+            "investment_try": None,
+            "roi": None,
+            "warnings": warnings,
+            "bom": self.generate_basic_bom(panel_count, capacity_kwp),
         }
-        log_info(f"GES Calculation completed for {location}")
+        if emissions_factor_kg_per_kwh is not None:
+            factor = self._positive("emissions_factor_kg_per_kwh", emissions_factor_kg_per_kwh, allow_zero=True)
+            result["co2_tons_saved"] = round(co2_savings(annual_kwh, factor), 3)
+        else:
+            warnings.append("CO2 estimate omitted because no validated emissions factor was supplied.")
+
+        if capex_try is not None and annual_savings_try is not None:
+            result["investment_try"] = round(self._positive("capex_try", capex_try), 2)
+            result["roi"] = calculate_roi(capex_try, annual_savings_try)
+        log_info(f"Preliminary GES calculation completed for {location.strip()}")
         return result
 
-    def generate_basic_bom(self, num_panels: int, capacity_kw: float):
-        """Basic BOM with VITA rules"""
+    @staticmethod
+    def generate_basic_bom(num_panels: int, capacity_kw: float) -> dict[str, Any]:
+        if isinstance(num_panels, bool) or not isinstance(num_panels, int) or num_panels < 0:
+            raise ValueError("num_panels must be a non-negative integer")
+        capacity = SolarEngine._positive("capacity_kw", capacity_kw, allow_zero=True)
         return {
             "panels": num_panels,
-            "inverter": 1,
+            "inverter": 1 if num_panels else 0,
             "mc4": num_panels * 4,
-            "dc_cable_m": round(capacity_kw * 50 * 1.1, 1),  # +10% margin
-            "notes": "DC/AC kablo +10% montaj payı uygulanmıştır. Keşif sonrası revizyon gerekebilir."
+            "dc_cable_m": round(capacity * 50 * 1.1, 1),
+            "notes": "Conceptual BOM only; cable route and connector count require engineering survey.",
         }
+
 
 if __name__ == "__main__":
     engine = SolarEngine()
-    result = engine.calculate_ges("İzmir", 200, 150)
-    print(result)
+    print(engine.calculate_ges("İzmir", 200, 150))
