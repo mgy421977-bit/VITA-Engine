@@ -26,6 +26,15 @@ class TestEngineeringChecks(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertIn("PRODUCTION_MISMATCH", [x["code"] for x in result["issues"]])
 
+    def test_zero_capacity_is_flagged(self):
+        result = validate_engineering_result({
+            "pv_capacity_kw": 0,
+            "specific_yield_kwh_per_kwp_year": 1500,
+            "annual_kwh": 0,
+        })
+        self.assertFalse(result["valid"])
+        self.assertIn("INVALID_CAPACITY", [x["code"] for x in result["issues"]])
+
     def test_payback_mismatch_is_flagged(self):
         result = validate_engineering_result({
             "capex_try": 2_000_000,
