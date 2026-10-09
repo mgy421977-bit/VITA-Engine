@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+import uuid
 
 
 _GENESIS_HASH = "0" * 64
@@ -26,8 +27,13 @@ class RepairAuditLog:
     """Persist audit events to SQLite and verify their hash chain."""
 
     def __init__(self, database_path: str | Path):
-        self.database_path = str(database_path)
-        if self.database_path != ":memory:":
+        self._uri = str(database_path) == ":memory:"
+        self._keeper = None
+        if self._uri:
+            self.database_path = f"file:repair_audit_{uuid.uuid4().hex}?mode=memory&cache=shared"
+            self._keeper = sqlite3.connect(self.database_path, uri=True, timeout=10)
+        else:
+            self.database_path = str(database_path)
             Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connection() as connection:
             connection.execute(
@@ -46,9 +52,23 @@ class RepairAuditLog:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS repair_audit_no_update
+                BEFORE UPDATE ON repair_audit_events
+                BEGIN SELECT RAISE(ABORT, 'repair audit log is append-only'); END
+                """
+            )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS repair_audit_no_delete
+                BEFORE DELETE ON repair_audit_events
+                BEGIN SELECT RAISE(ABORT, 'repair audit log is append-only'); END
+                """
+            )
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path, timeout=10)
+        connection = sqlite3.connect(self.database_path, timeout=10, uri=self._uri)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
