@@ -14,6 +14,7 @@ class TestGESCalculator(unittest.TestCase):
         self.assertEqual(result["specific_yield_kwh_per_kwp_year"], 1500)
         self.assertIsNone(result["simple_payback_years"])
         self.assertIn("caller_supplied", result["assumptions"]["specific_yield_source"])
+        self.assertTrue(result["validation"]["valid"])
 
     def test_default_yield_is_disclosed_as_placeholder(self):
         result = calculate_ges(100)
