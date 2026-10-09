@@ -39,8 +39,12 @@ def validate_engineering_result(result: dict[str, Any], *, relative_tolerance: f
         capacity = number("capacity_kw")
     annual = number("annual_kwh")
     specific_yield = number("specific_yield_kwh_per_kwp_year")
-    if capacity is not None and capacity < 0:
-        issues.append({"code": "NEGATIVE_CAPACITY", "field": "capacity_kw", "message": "PV capacity cannot be negative."})
+    if capacity is not None and capacity <= 0:
+        issues.append({
+            "code": "INVALID_CAPACITY",
+            "field": "pv_capacity_kw" if "pv_capacity_kw" in result else "capacity_kw",
+            "message": "PV capacity must be positive.",
+        })
     if annual is not None and annual < 0:
         issues.append({"code": "NEGATIVE_PRODUCTION", "field": "annual_kwh", "message": "Annual production cannot be negative."})
     if specific_yield is not None and specific_yield <= 0:
