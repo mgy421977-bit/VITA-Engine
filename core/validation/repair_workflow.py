@@ -7,16 +7,27 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timezone
+import hashlib
+import json
+import uuid
 from typing import Any
 
 from core.validation.repair_advisor import propose_engineering_repairs
 from core.validation.engineering_diagnostics import analyze_engineering_result
 
 
+def _canonical_digest(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def prepare_repair_review(result: dict[str, Any]) -> dict[str, Any]:
     """Create an immutable-by-convention review packet from a calculation result."""
     packet = propose_engineering_repairs(result)
-    packet["workflow_version"] = "1.0"
+    packet["review_id"] = str(uuid.uuid4())
+    packet["source_result_sha256"] = _canonical_digest(result)
+    packet["review_created_at_utc"] = datetime.now(timezone.utc).isoformat()
+    packet["workflow_version"] = "1.1"
     packet["approval_instruction"] = (
         "A human reviewer must select an offered action and supply reviewer identity. "
         "Approval alone does not execute or alter a repair."
@@ -55,6 +66,9 @@ def approve_repair_option(
         proposal["approved_action"] = action
         proposal["applied"] = False
         proposal["approval"] = {
+            "approval_id": str(uuid.uuid4()),
+            "review_id": packet.get("review_id"),
+            "source_result_sha256": packet.get("source_result_sha256"),
             "reviewer": reviewer.strip(),
             "rationale": rationale.strip(),
             "approved_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -90,10 +104,20 @@ def revalidate_candidate(
     if not isinstance(change_summary, str) or not change_summary.strip():
         raise ValueError("change_summary must be a non-empty string")
 
+    review_id = review_packet.get("review_id")
+    source_digest = review_packet.get("source_result_sha256")
+    if not isinstance(review_id, str) or not review_id.strip() or not isinstance(source_digest, str) or not source_digest.strip():
+        raise ValueError("review packet is missing its review identity or source digest")
     approvals = [
         proposal for proposal in review_packet.get("proposals", [])
         if proposal.get("approved_action") and proposal.get("approval")
     ]
+    if any(
+        proposal["approval"].get("review_id") != review_id
+        or proposal["approval"].get("source_result_sha256") != source_digest
+        for proposal in approvals
+    ):
+        raise ValueError("approval record does not match this review packet")
     if not approvals:
         raise ValueError("candidate revalidation requires at least one recorded human approval")
 
@@ -101,10 +125,16 @@ def revalidate_candidate(
     analysis = analyze_engineering_result(candidate)
     return {
         "workflow_status": "candidate_revalidated" if analysis["validation"]["valid"] else "candidate_rejected_pending_review",
+        "review_id": review_id,
+        "revalidation_id": str(uuid.uuid4()),
+        "source_result_sha256": source_digest,
+        "candidate_result_sha256": _canonical_digest(candidate),
+        "candidate_matches_source": _canonical_digest(candidate) == source_digest,
         "reviewer": reviewer.strip(),
         "change_summary": change_summary.strip(),
         "approved_actions": [
             {
+                "approval_id": proposal["approval"]["approval_id"],
                 "issue_code": proposal["issue_code"],
                 "action": proposal["approved_action"],
                 "approved_by": proposal["approval"]["reviewer"],
