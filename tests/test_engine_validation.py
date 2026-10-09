@@ -40,6 +40,7 @@ class TestSolarEngine(unittest.TestCase):
         self.assertIsNone(result["roi"])
         self.assertIsNone(result["co2_tons_saved"])
         self.assertTrue(result["warnings"])
+        self.assertTrue(result["validation"]["valid"])
 
     @patch("energy.solar.solar_engine.get_inverter", return_value={"power_kw": 100})
     @patch("energy.solar.solar_engine.get_panel", return_value={"power_w": 500})
