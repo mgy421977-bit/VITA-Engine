@@ -9,9 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 _GENESIS_HASH = "0" * 64
@@ -28,7 +29,7 @@ class RepairAuditLog:
         self.database_path = str(database_path)
         if self.database_path != ":memory:":
             Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS repair_audit_events (
@@ -51,6 +52,15 @@ class RepairAuditLog:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     @staticmethod
     def _event_hash(event: dict[str, Any]) -> str:
@@ -81,7 +91,7 @@ class RepairAuditLog:
         ).hexdigest()
         metadata_json = _canonical_json(metadata or {})
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             last = connection.execute(
                 "SELECT event_hash FROM repair_audit_events ORDER BY sequence DESC LIMIT 1"
