@@ -33,14 +33,20 @@ def _energy_items(raw: Any) -> tuple[EnergyConsumption, ...]:
         quantity = row.get("quantity")
         if isinstance(quantity, bool) or not isinstance(quantity, (int, float)):
             raise ValueError(f"energy[{index}].quantity sayısal olmalıdır.")
+        evidence_ids = row.get("evidence_ids", [])
+        if not isinstance(evidence_ids, list) or any(not isinstance(item, str) for item in evidence_ids):
+            raise ValueError(f"energy[{index}].evidence_ids metin listesi olmalıdır.")
+        data_quality = row.get("data_quality", "invoiced")
+        if data_quality not in {"measured", "invoiced", "estimated", "missing"}:
+            raise ValueError(f"energy[{index}].data_quality geçersiz.")
         items.append(EnergyConsumption(
             source=_required_text(row, "source"),
             quantity=quantity,
             unit=_required_text(row, "unit"),
             period=_required_text(row, "period"),
             facility_id=str(row.get("facility_id", "")),
-            evidence_ids=tuple(row.get("evidence_ids", ())),
-            data_quality=row.get("data_quality", "invoiced"),
+            evidence_ids=tuple(evidence_ids),
+            data_quality=data_quality,
             lower_heating_value_mj_per_unit=row.get("lower_heating_value_mj_per_unit"),
             note=str(row.get("note", "")),
         ))
@@ -64,10 +70,13 @@ def handle_anne_request(request: dict[str, Any]) -> dict[str, Any]:
         year = payload.get("reporting_year")
         if isinstance(year, bool) or not isinstance(year, int):
             raise ValueError("reporting_year tam sayı olmalıdır.")
+        connection = payload.get("electricity_connection", "distribution")
+        if connection not in {"distribution", "transmission"}:
+            raise ValueError("electricity_connection distribution veya transmission olmalıdır.")
         result = CarbonAssessmentService().assess(
             _energy_items(payload.get("energy")),
             year,
-            electricity_connection=payload.get("electricity_connection", "distribution"),
+            electricity_connection=connection,
         ).to_dict()
         status = result["status"]
         warnings = result["warnings"]
@@ -78,6 +87,9 @@ def handle_anne_request(request: dict[str, Any]) -> dict[str, Any]:
         notes = payload.get("notes", {})
         if not isinstance(states, dict) or not isinstance(evidence, dict) or not isinstance(notes, dict):
             raise ValueError("states, evidence ve notes nesne olmalıdır.")
+        for criterion_id, references in evidence.items():
+            if not isinstance(references, list) or any(not isinstance(item, str) for item in references):
+                raise ValueError(f"evidence.{criterion_id} metin listesi olmalıdır.")
         result_obj = TaxonomyScreeningEngine().assess(
             framework=_required_text(payload, "framework"),
             framework_version=_required_text(payload, "framework_version"),
@@ -96,10 +108,13 @@ def handle_anne_request(request: dict[str, Any]) -> dict[str, Any]:
         if isinstance(year, bool) or not isinstance(year, int):
             raise ValueError("reporting_year tam sayı olmalıdır.")
         energy = _energy_items(payload.get("energy"))
+        facility_type = payload.get("facility_type", "other")
+        if facility_type not in {"industrial", "public_building", "commercial_building", "power_plant", "osb", "other"}:
+            raise ValueError("facility_type desteklenen bir tesis türü olmalıdır.")
         company = CompanyProfile(
             company_id=_required_text(payload, "company_id"),
             name=_required_text(payload, "company_name"),
-            facility_type=payload.get("facility_type", "other"),
+            facility_type=facility_type,
             annual_floor_area_m2=payload.get("annual_floor_area_m2"),
             installed_power_mw=payload.get("installed_power_mw"),
             active_business_count=payload.get("active_business_count"),
