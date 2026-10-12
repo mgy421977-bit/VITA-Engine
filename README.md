@@ -102,3 +102,10 @@ The `compliance/sustainability_core.py` module provides a runnable deterministic
 **Boundary:** the taxonomy implementation is a generic screening checklist, not a complete official criteria catalogue and not a formal alignment opinion. Even a fully answered checklist remains `POTENTIALLY_ALIGNED_REQUIRES_EXPERT_VERIFICATION`. Official criteria and applicable versions must be verified by a qualified reviewer. No live ANNE AI/VITA Intelligence integration or production API is claimed.
 
 See [Carbon, ETS and Taxonomy Core](docs/CARBON_ETS_TAXONOMY_CORE.md) and [ANNE Integration Contract](docs/ANNE_INTEGRATION_CONTRACT.md). Run `python -m pytest -q` to execute tests.
+
+## ANNE AI / VITA-Engine adapter (v1 integration seam)
+
+A validated in-process adapter is available at `api/anne_adapter.py`. It exposes an allow-list of `carbon_assess`, `tr_ets_precheck`, and `taxonomy_screen` operations through `handle_anne_request(request)`, preserves deterministic domain outputs, and always sets `human_review_required: true`.
+
+Run tests with `python -m pytest -q`. The adapter is callable from Python but is **not yet connected to a running ANNE tool registry/runtime** and is not a network API. See [the adapter contract](docs/ANNE_INTEGRATION_CONTRACT.md) before integrating it into a deployed runtime.
+
