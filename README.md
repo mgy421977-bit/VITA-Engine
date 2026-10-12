@@ -90,3 +90,15 @@ Developed for Vitavolt Global engineering and commercial teams.
 © 2026 Vitavolt Global Enerji İnşaat Taahüt Ltd. Şti.
 
 **🚀 VITA Engine ile sürdürülebilir geleceği tasarlayalım!**
+
+
+## Carbon, TR ETS and Green Taxonomy Core
+
+The `compliance/sustainability_core.py` module provides a runnable deterministic core for:
+- preliminary carbon estimates using exact-year emission factors from the current catalog;
+- TR ETS readiness screening through the existing rules engine, with missing data preserved as UNKNOWN;
+- separate EU Taxonomy and Turkish Green Taxonomy checklist assessments with evidence references and explicit framework versions.
+
+**Boundary:** the taxonomy implementation is a generic screening checklist, not a complete official criteria catalogue and not a formal alignment opinion. Even a fully answered checklist remains `POTENTIALLY_ALIGNED_REQUIRES_EXPERT_VERIFICATION`. Official criteria and applicable versions must be verified by a qualified reviewer. No live ANNE AI/VITA Intelligence integration or production API is claimed.
+
+See [Carbon, ETS and Taxonomy Core](docs/CARBON_ETS_TAXONOMY_CORE.md) and [ANNE Integration Contract](docs/ANNE_INTEGRATION_CONTRACT.md). Run `python -m pytest -q` to execute tests.
