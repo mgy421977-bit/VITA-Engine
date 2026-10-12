@@ -123,3 +123,62 @@ Aşağıdaki bilgiler mevcut kaynaklarla doğrulanmadığı için tahmin edilere
 - BiGG Yatırım 1812: https://tubitak.gov.tr/tr/destekler/destek/sanayi/ulusal-destek-programlari/cagri-bigg-yatirim-programi-2026-2-cagrisi-acildi
 
 **Dürüstlük notu:** Bu taslak, mevcut kodu ve planlanan Ar-Ge çalışmalarını ayırır. Resmî başvuru formu değildir; başvuru sahibi bilgileri, uygunluk, bütçe, ekip, müşteri kanıtı ve çağrıya özgü alanlar tamamlanmadan PRODİS'e gönderilmemelidir.
+
+
+## 13. Applicant-specific project plan update (12 October 2026)
+
+### Confirmed planning inputs
+- Current project team: founder only.
+- Software implementation: intended to be procured externally; supplier and scope are not yet selected/contracted.
+- Pilot customer: being sought; no pilot commitment is claimed.
+- Previous TÜBİTAK application: applicant reports no previous application.
+- Founder availability: full-time planned for the project.
+- These are applicant-provided planning facts and should be re-confirmed before submission where relevant.
+
+### Proposed work packages, ownership and duration
+The 12-month plan is provisional and must be checked against the selected call, eligible costs, procurement rules and actual project start date.
+
+| WP | Months | Accountable lead | Contributors | Deliverable and acceptance evidence |
+|---|---|---|---|---|
+| WP1 — Requirements and baseline | 1–2 | Founder / project lead | External energy reviewer; prospective users | Requirements and data dictionary approved; baseline protocol; anonymized reference cases; recorded interview findings |
+| WP2 — Engineering calculation core | 2–4 | Founder / product owner | Contracted software developer; energy reviewer | Versioned calculation modules; unit/boundary tests; explicit assumptions and fail-closed behaviour for critical missing inputs |
+| WP3 — Catalog-to-BOM-to-quote workflow | 3–6 | Founder / product owner | Contracted developer; procurement/finance input | Product-price linkage, indicative BOM and quote prototype; reconciliation against reviewed test cases |
+| WP4 — Provenance, consistency and review gate | 4–7 | Founder / validation owner | Contracted developer; independent reviewer | Input/source/version/warning trace; injected-error tests; human-review status; reproducibility evidence |
+| WP5 — BESS scenario engine | 6–9 | Founder / technical lead | Contracted developer; qualified electrical/energy expert | Defined load-profile cases; power/energy constraints; assumptions and limits; benchmark report against expert-reviewed cases |
+| WP6 — Pilot, evaluation and commercialization | 9–12 | Founder / project lead | Pilot customer if secured; developer; reviewer | Pilot or documented simulated evaluation if no pilot is secured; measured preparation-time comparison; feedback; commercialization plan |
+
+The founder is accountable for requirements, product decisions, coordination, evidence integrity, customer discovery, acceptance of deliverables and commercialization. The external developer is responsible only for contracted technical deliverables. Engineering calculations that require professional judgment must be reviewed by a suitably qualified expert. No external person or customer is represented as committed until confirmed in writing.
+
+### Budget approach — no unsupported amounts
+Do not set a total project budget until the technical scope, procurement offers, personnel plan and call rules have been checked. Build the budget bottom-up from:
+1. External software-development work packages, each with deliverables, milestones, acceptance tests, price offer and IP/source-code ownership terms.
+2. Founder and any future eligible project personnel time, only in cost categories permitted by the call and supported by the applicable payroll/accounting evidence.
+3. Independent engineering review, test design or validation services where eligible and justified.
+4. Test infrastructure, software licences and equipment only where necessary, eligible and supported by quotations/usage rationale.
+5. Pilot costs only if the pilot scope and customer participation are documented.
+
+For every item record: WP, technical need, quantity/unit, supplier/price evidence, timing, eligibility check, acceptance evidence and owner. Ask the accountant/TÜBİTAK adviser to verify eligible cost classification and procurement conditions before committing expenditure. Do not assume that every external development or consultancy cost will be eligible or reimbursable. Do not sign a contract or incur costs on the assumption of funding before checking the call rules.
+
+### Applicant-specific risks and mitigations
+- **Single-founder capacity risk:** break work into milestone-based deliverables; use written specifications and acceptance tests; avoid a scope larger than the founder can supervise.
+- **Supplier dependency/IP risk:** use a written development agreement defining deliverables, source-code repository access, documentation, security, confidentiality, defect fixes, IP rights and handover; confirm terms with legal/accounting support.
+- **No pilot customer yet:** run structured discovery interviews early; seek a non-binding pilot letter only if the prospective customer genuinely agrees; define a fallback anonymized test protocol without describing it as a live customer pilot.
+- **No prior TÜBİTAK application reported:** confirm applicant/company history and all eligibility declarations from official records; do not infer eligibility solely from this answer.
+- **Founder full-time commitment:** document project time allocation and responsibility; confirm it is consistent with company operations and the program's rules.
+- **Short application window:** separate mandatory application fields from supporting evidence; maintain a daily missing-items register and confirm current call dates/PRODİS status directly.
+
+### Updated pre-submission evidence checklist
+- [ ] Verify company legal form, SME status, establishment/registry information and authorized signatory.
+- [ ] Confirm organization pre-registration status in PRODİS and current call-specific requirements.
+- [ ] Confirm applicant's statement of no previous application against company records and any relevant program declarations.
+- [ ] Prepare founder CV, project role and realistic time allocation.
+- [ ] Obtain a scoped developer proposal with milestones, price, timeline, IP and repository handover terms.
+- [ ] Identify a qualified independent engineering reviewer and request a written scope/offer if needed.
+- [ ] Prepare an anonymized baseline project or explicitly labelled synthetic test set.
+- [ ] Conduct and record prospective-customer interviews; do not claim a pilot until confirmed.
+- [ ] Complete competitor/prior-art scan and substantiate the novelty hypothesis.
+- [ ] Complete work-package budget with eligibility checks and price evidence.
+- [ ] Attach reproducible test/CI evidence and label the tested commit.
+- [ ] Verify all current call dates and submission rules before final submission.
+
+**Status:** This update adapts the plan to the applicant's stated resources. It is still a planning draft, not a final PRODİS application, a budget approval, a supplier commitment, a pilot agreement or a TÜBİTAK eligibility determination.
