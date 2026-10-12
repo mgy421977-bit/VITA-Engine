@@ -63,3 +63,20 @@ def test_adapter_rejects_missing_energy():
             "operation": "carbon_assess",
             "input": {"reporting_year": 2025, "energy": []},
         })
+
+def test_adapter_rejects_string_instead_of_evidence_id_list():
+    with pytest.raises(ValueError, match="evidence_ids metin listesi"):
+        handle_anne_request({
+            "request_id": "anne-test-005",
+            "operation": "carbon_assess",
+            "input": {
+                "reporting_year": 2025,
+                "energy": [{
+                    "source": "electricity",
+                    "quantity": 1000,
+                    "unit": "kWh",
+                    "period": "2025",
+                    "evidence_ids": "not-a-list",
+                }],
+            },
+        })
