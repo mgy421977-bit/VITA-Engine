@@ -277,4 +277,3 @@ class SustainabilityCoreService:
             "warnings": list(result.warnings),
             "evidence_required": result.evidence_required,
         }
-"
