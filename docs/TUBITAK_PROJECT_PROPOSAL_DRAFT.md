@@ -182,3 +182,58 @@ For every item record: WP, technical need, quantity/unit, supplier/price evidenc
 - [ ] Verify all current call dates and submission rules before final submission.
 
 **Status:** This update adapts the plan to the applicant's stated resources. It is still a planning draft, not a final PRODİS application, a budget approval, a supplier commitment, a pilot agreement or a TÜBİTAK eligibility determination.
+
+
+## 14. External software development — request-for-quotation scope (draft)
+
+### Purpose
+Obtain comparable proposals for bounded implementation work that supports the research plan. This scope is not a purchase order, supplier selection, or statement that any cost is eligible for TÜBİTAK support. Confirm call-specific procurement and eligible-cost rules before contracting.
+
+### Requested supplier deliverables
+1. **Discovery and technical design:** review the repository and proposed MVP, document architecture, interfaces, dependencies, data model and delivery plan.
+2. **Calculation-core hardening:** input schemas, units and validation, explicit assumptions, deterministic errors, output status labels, regression tests and documentation.
+3. **Catalog-to-BOM-to-quote demonstrator:** technical product and commercial price linkage, indicative BOM, cost line items, quote calculation with transparent inputs and no fabricated prices.
+4. **Traceability and review controls:** record input summary, catalog/product identifiers, source/effective dates where available, calculation/software version, assumptions, warnings and human-review state.
+5. **BESS screening prototype:** load-profile input, power/energy limits, explicit assumptions and a small set of reviewed scenarios; no claim of bankable dispatch optimization unless separately scoped and validated.
+6. **Integration seam for ANNE:** documented API/schema or adapter contract, with automated contract tests. Live integration is accepted only if actually implemented and demonstrated in the agreed environment.
+7. **Testing and handover:** reproducible automated tests, CI run evidence, developer documentation, setup/deployment instructions, known-limitations register, source code committed to the owner-controlled repository, and handover session.
+
+### Required proposal format
+Ask each supplier to quote each work package separately and provide:
+- fixed price or capped effort, currency, VAT treatment and payment milestones;
+- named roles/seniority and estimated effort per role;
+- schedule and dependencies;
+- acceptance criteria and defect-fix period;
+- assumptions, exclusions and third-party licence/API costs;
+- repository access and code-review approach;
+- security, confidentiality and customer-data handling;
+- source-code, documentation and intellectual-property assignment/licence terms;
+- subcontracting details and support/maintenance options;
+- references or examples relevant to energy calculations, engineering software, data provenance or test automation.
+
+### Acceptance and payment principles
+Tie milestone payments to demonstrable deliverables and agreed acceptance tests, not merely elapsed time. The founder/project lead reviews product scope and evidence; a qualified energy specialist reviews engineering calculations and benchmark results. Record defects and remediation. Do not accept a “commercial-ready” label for preliminary estimates without the required input data and human review.
+
+### Explicit exclusions unless separately approved
+- Production-grade cloud hosting, SLA or 24/7 operations.
+- Bankable PV yield, financial, grid, structural or construction design certification.
+- Live market pricing feeds or paid third-party APIs.
+- Full autonomous decision-making or automatic construction approval.
+- Claims of live ANNE integration without an end-to-end demonstrated test.
+- Any unpriced feature expansion outside the agreed work packages.
+
+### Procurement and IP caution
+Before contracting, obtain accountant/adviser confirmation of the relevant call rules, eligible costs, timing restrictions and procurement evidence requirements. The contract should clearly define ownership/licensing of new code, existing background IP, open-source dependencies, data rights, confidentiality, security, delivery of source code and documentation, and the right to maintain the software with another supplier. Legal review is recommended.
+
+### Budget template (fill only from real offers)
+| Cost line | WP | Quantity / effort | Supplier evidence | Amount (excl./incl. VAT as applicable) | Eligibility verified? |
+|---|---|---|---|---|---|
+| Discovery / architecture | WP1 | To be quoted | Written offer required | TBD | No |
+| Calculation core and tests | WP2 | To be quoted | Written offer required | TBD | No |
+| Catalog/BOM/quote workflow | WP3 | To be quoted | Written offer required | TBD | No |
+| Traceability/review gate | WP4 | To be quoted | Written offer required | TBD | No |
+| BESS screening prototype | WP5 | To be quoted | Written offer required | TBD | No |
+| Integration, pilot support and handover | WP6 | To be quoted | Written offer required | TBD | No |
+| Independent engineering validation | WP1/WP2/WP5/WP6 | Scope to be confirmed | Written offer required if external | TBD | No |
+
+No total budget is proposed until written offers and eligibility checks exist.
