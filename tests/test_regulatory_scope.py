@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from regulatory.catalog import iron_steel_rules, REGULATION
 from regulatory.models import *
 from regulatory.services import *
@@ -54,6 +55,34 @@ class RegulatoryTest(unittest.TestCase):
   with self.assertRaises(ValueError): self.add_import('x','i','72023000',1,decision=ScopeDecision.COVERED,assessment=assessment)
   forged=ScopeAssessment('t','72023000','2026-01-01',REGULATION,ScopeDecision.COVERED,assessment.matched_rule_ids)
   with self.assertRaises(ValueError): self.repo.save_scope_assessment(forged)
+  general=ScopeAssessment('t','72023000','2026-01-01',REGULATION,ScopeDecision.COVERED,('STEEL-72',))
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(general)
+ def test_matched_rule_order_extra_and_fingerprint_are_rejected(self):
+  assessment=self.assessment('7202')
+  wrong_order=ScopeAssessment('t','7202','2026-01-01',REGULATION,ScopeDecision.AMBIGUOUS,tuple(reversed(assessment.matched_rule_ids)))
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(wrong_order)
+  extra=ScopeAssessment('t','7202','2026-01-01',REGULATION,ScopeDecision.AMBIGUOUS,assessment.matched_rule_ids+('STEEL-72',))
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(extra)
+  tampered=ScopeAssessment('t','7301','2026-01-01',REGULATION,ScopeDecision.COVERED,('STEEL-7301',),assessment_fingerprint='tampered')
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(tampered)
+ def test_ruleset_update_requires_new_regulation_version_and_old_assessment_replays(self):
+  old=self.assessment('72023000')
+  with self.assertRaises(ValueError): self.repo.add_scope_rule(iron_steel_rules('t')[0])
+  repo=InMemoryRegulatoryRepository()
+  for rule in iron_steel_rules('t'): repo.add_scope_rule(replace(rule,regulation_version='v2'))
+  scope=CNProductScopeService(repo)
+  new=scope.assess('t','72023000','2026-01-01','v2')
+  self.assertEqual(old.decision,new.decision); self.assertNotEqual(old.assessment_id,new.assessment_id)
+ def test_mixed_regulation_versions_are_not_silently_dropped_from_threshold(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  self.add_import('old','i','7301',30)
+  v2rule=replace(next(r for r in iron_steel_rules('t') if r.scope_rule_id=='STEEL-7301'),regulation_version='v2')
+  self.repo.add_scope_rule(v2rule)
+  v2scope=CNProductScopeService(self.repo); v2assessment=v2scope.assess('t','7301','2026-01-01','v2')
+  self.add_import('new','i','7301',20,assessment=v2assessment)
+  result=self.imp.assess('t','i',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.INSUFFICIENT_DATA)
+  self.assertIn('regulation_version',result.missing_information)
  def test_assessment_cn_and_year_must_match_transaction(self):
   self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
   assessment=self.assessment('7301')

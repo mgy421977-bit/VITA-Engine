@@ -60,7 +60,7 @@ class CustomsRepresentative:
 @dataclass(frozen=True)
 class ScopeAssessment:
     tenant_id: str; cn_code: str; evaluation_date: str; regulation_version: str; decision: ScopeDecision
-    matched_rule_ids: tuple[str,...]=(); missing_information: tuple[str,...]=(); reason: str=''; assessment_id: str=''
+    matched_rule_ids: tuple[str,...]=(); missing_information: tuple[str,...]=(); reason: str=''; assessment_id: str=''; assessment_fingerprint: str=''
     def __post_init__(self):
         if not isinstance(self.decision,ScopeDecision): raise ValueError('Scope kararı geçersiz.')
         _iso(self.evaluation_date,'evaluation_date')
@@ -69,6 +69,7 @@ class ScopeAssessment:
         if normalized != self.cn_code: raise ValueError('ScopeAssessment CN kodu normalize edilmiş olmalıdır.')
         if not self.assessment_id: object.__setattr__(self,'assessment_id',self.identity())
         if self.assessment_id != self.identity(): raise ValueError('Scope assessment kimliği geçersiz.')
+        if not self.assessment_fingerprint: object.__setattr__(self,'assessment_fingerprint',self.fingerprint())
     def identity(self) -> str:
         raw='|'.join((self.tenant_id,self.cn_code,self.evaluation_date,self.regulation_version))
         return hashlib.sha256(raw.encode()).hexdigest()
