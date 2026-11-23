@@ -23,11 +23,8 @@ def m2_to_ha(m2: float) -> float:
     return _finite_number("m2", m2) / 10000
 
 
-def co2_savings(kwh: float, factor_kg_per_kwh: float = 0.5) -> float:
-    """Estimate avoided emissions in tonnes using an explicitly supplied factor.
-
-    The default 0.5 kg/kWh is only a placeholder and is not country/year-specific.
-    """
+def co2_savings(kwh: float, factor_kg_per_kwh: float) -> float:
+    """Estimate avoided emissions in tonnes using a required, explicit factor."""
     energy = _finite_number("kwh", kwh)
     factor = _finite_number("factor_kg_per_kwh", factor_kg_per_kwh)
     return energy * factor / 1000
