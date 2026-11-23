@@ -23,6 +23,7 @@ class TestBESSCalculator(unittest.TestCase):
             {"nominal_energy_kwh": 10, "continuous_power_kw": 1, "load_power_kw": math.nan},
             {"nominal_energy_kwh": 10, "continuous_power_kw": 1, "load_power_kw": 1, "depth_of_discharge": 1.1},
             {"nominal_energy_kwh": 10, "continuous_power_kw": 1, "load_power_kw": 1, "discharge_efficiency": 0},
+            {"nominal_energy_kwh": True, "continuous_power_kw": 1, "load_power_kw": 1},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 calculate_bess(**kwargs)
