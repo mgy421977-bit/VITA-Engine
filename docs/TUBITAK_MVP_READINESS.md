@@ -105,12 +105,12 @@ Do not describe planned work as completed, generic estimates as bankable forecas
 A release candidate is not application evidence until the test suite passes, calculation assumptions are documented, known limitations are accepted by a qualified reviewer, and a benchmark report is attached. Passing software tests does not equal engineering certification, legal compliance or TÜBİTAK eligibility.
 
 
-## 11. Current TÜBİTAK route check (12 October 2026)
+## 11. TÜBİTAK 2026/2 call snapshot (checked 12 October 2026)
 
-The following is a public-call snapshot, not a decision on applicant eligibility. Re-check the official call text and PRODİS before committing to a route.
+This is a historical public-call snapshot, not a decision on applicant eligibility. As of 23 November 2026, the application and pre-registration deadlines listed below have passed. This document does not establish that any of these calls is currently open. Re-check the latest official announcements and PRODİS before committing to a route.
 
 - **1507, 2026/2:** application window is listed as 20 July–11 November 2026; organization pre-registration deadline is 9 November 2026. This is the closest current route to assess if Vitavolt Global is a Türkiye-based SME-scale capital company and the proposed work qualifies under the call. Official page: https://tubitak.gov.tr/tr/destekler/destek/sanayi/ulusal-destek-programlari/cagri-1507-kobi-ar-ge-baslangic-destek-programi-2026-yili-2-cagrisi-acildi
 - **1501, 2026/2:** application deadline is listed as 26 October 2026 and organization pre-registration deadline as 22 October 2026. Assess if the project/company profile and budget fit this broader industrial R&D route. Official announcement: https://tubitak.gov.tr/tr/duyuru/1501-sanayi-ar-ge-destek-programi-ve-1507-kobi-ar-ge-baslangic-destek-programi-2026-yili-2-cagrilari-acildi
 - **1812 BiGG Yatırım, 2026/2:** the application window closed on 30 September 2026. The route also requires successful completion of Stage 1 with an implementing organization and eligibility to proceed to Stage 2. It is not a fresh direct application route for an applicant who has not completed Stage 1. Official page: https://tubitak.gov.tr/tr/destekler/destek/sanayi/ulusal-destek-programlari/cagri-bigg-yatirim-programi-2026-2-cagrisi-acildi
 
-**Immediate deadline-sensitive task:** confirm company SME status, capital-company/legal entity requirements, prior supported-project count, PRODİS organization registration, project ownership/IP, and which current call is actually eligible. Do not assume eligibility from this software draft alone.
+**Next action:** check whether a new call has opened and confirm company SME status, capital-company/legal entity requirements, prior supported-project count, PRODİS organization registration, project ownership/IP, and current call eligibility. Do not use the historical 2026/2 dates as live deadlines or assume eligibility from this software draft alone.
