@@ -14,18 +14,19 @@ from regulatory.models import (
 )
 from regulatory.services import RegulatoryIsolationError, RegulatoryRepository, _calculate_scope
 
-MIGRATION_VERSION = 1
+MIGRATION_VERSION = 2
 
 
 class SQLiteRegulatoryRepository(RegulatoryRepository):
     """Tenant-scoped, append-oriented SQLite implementation of the regulatory repository."""
 
-    def __init__(self, database: str = ":memory:", connection: sqlite3.Connection | None = None):
+    def __init__(self, database: str = ":memory:", connection: sqlite3.Connection | None = None, migration_failure_hook=None):
         self._owns_connection = connection is None
         self.connection = connection or sqlite3.connect(database, isolation_level=None, check_same_thread=False)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA busy_timeout = 5000")
+        self._migration_failure_hook = migration_failure_hook
         self._migrate()
 
     def close(self) -> None:
@@ -46,12 +47,9 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
     def _migrate(self) -> None:
         self.connection.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
         current = self.connection.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0]
-        if current >= MIGRATION_VERSION:
-            return
-        self.connection.execute("BEGIN IMMEDIATE")
-        try:
-            self.connection.executescript("""
-            CREATE TABLE IF NOT EXISTS regulatory_rules (
+        if current < 1:
+            statements = [
+            """CREATE TABLE IF NOT EXISTS regulatory_rules (
                 tenant_id TEXT NOT NULL, scope_rule_id TEXT NOT NULL, regulation_id TEXT NOT NULL,
                 regulation_version TEXT NOT NULL, cn_code TEXT NOT NULL, sector TEXT NOT NULL,
                 code_level INTEGER NOT NULL, description TEXT NOT NULL, rule_type TEXT NOT NULL,
@@ -61,31 +59,31 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
                 retrieved_at TEXT NOT NULL, record_status TEXT NOT NULL, match_prefix TEXT,
                 threshold_exempt INTEGER NOT NULL CHECK(threshold_exempt IN (0,1)),
                 PRIMARY KEY (tenant_id, regulation_version, scope_rule_id)
-            );
-            CREATE TABLE IF NOT EXISTS ruleset_locks (
+            )""",
+            """CREATE TABLE IF NOT EXISTS ruleset_locks (
                 tenant_id TEXT NOT NULL, regulation_version TEXT NOT NULL, catalog_hash TEXT NOT NULL,
                 locked_at TEXT NOT NULL, PRIMARY KEY (tenant_id, regulation_version)
-            );
-            CREATE TABLE IF NOT EXISTS scope_assessments (
+            )""",
+            """CREATE TABLE IF NOT EXISTS scope_assessments (
                 assessment_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, cn_code TEXT NOT NULL,
                 evaluation_date TEXT NOT NULL, regulation_version TEXT NOT NULL, decision TEXT NOT NULL,
                 matched_rule_ids TEXT NOT NULL, product_description TEXT, threshold_exempt INTEGER NOT NULL,
                 assessment_fingerprint TEXT NOT NULL, catalog_hash TEXT NOT NULL, reason TEXT NOT NULL,
                 missing_information TEXT NOT NULL, created_at TEXT NOT NULL,
                 UNIQUE (tenant_id, assessment_id)
-            );
-            CREATE TABLE IF NOT EXISTS importers (
+            )""",
+            """CREATE TABLE IF NOT EXISTS importers (
                 tenant_id TEXT NOT NULL, importer_id TEXT NOT NULL, legal_name TEXT NOT NULL,
                 eu_country TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL,
                 PRIMARY KEY (tenant_id, importer_id)
-            );
-            CREATE TABLE IF NOT EXISTS representatives (
+            )""",
+            """CREATE TABLE IF NOT EXISTS representatives (
                 tenant_id TEXT NOT NULL, representative_id TEXT NOT NULL, importer_id TEXT NOT NULL,
                 legal_name TEXT NOT NULL, eu_country TEXT NOT NULL, created_at TEXT NOT NULL,
                 PRIMARY KEY (tenant_id, representative_id),
                 FOREIGN KEY (tenant_id, importer_id) REFERENCES importers(tenant_id, importer_id)
-            );
-            CREATE TABLE IF NOT EXISTS import_transactions (
+            )""",
+            """CREATE TABLE IF NOT EXISTS import_transactions (
                 tenant_id TEXT NOT NULL, transaction_id TEXT NOT NULL, importer_id TEXT NOT NULL,
                 calendar_year INTEGER NOT NULL, cn_code TEXT NOT NULL, net_mass REAL NOT NULL,
                 unit TEXT NOT NULL, scope_decision TEXT NOT NULL, assessment_id TEXT NOT NULL,
@@ -94,28 +92,53 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
                 FOREIGN KEY (tenant_id, importer_id) REFERENCES importers(tenant_id, importer_id),
                 FOREIGN KEY (tenant_id, assessment_id) REFERENCES scope_assessments(tenant_id, assessment_id),
                 FOREIGN KEY (tenant_id, representative_id) REFERENCES representatives(tenant_id, representative_id)
-            );
-            CREATE TABLE IF NOT EXISTS regulatory_audit (
+            )""",
+            """CREATE TABLE IF NOT EXISTS regulatory_audit (
                 audit_event_id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL,
                 entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, event_type TEXT NOT NULL,
                 event_timestamp TEXT NOT NULL, actor_id TEXT, regulation_version TEXT,
                 event_payload TEXT NOT NULL, previous_event_hash TEXT NOT NULL, event_hash TEXT NOT NULL UNIQUE
-            );
-            CREATE INDEX IF NOT EXISTS idx_rules_tenant_version ON regulatory_rules(tenant_id, regulation_version);
-            CREATE INDEX IF NOT EXISTS idx_assessments_tenant_version ON scope_assessments(tenant_id, regulation_version);
-            CREATE INDEX IF NOT EXISTS idx_imports_tenant_importer_year ON import_transactions(tenant_id, importer_id, calendar_year);
-            CREATE TRIGGER IF NOT EXISTS scope_assessments_no_update BEFORE UPDATE ON scope_assessments BEGIN SELECT RAISE(ABORT, 'scope assessments are append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS scope_assessments_no_delete BEFORE DELETE ON scope_assessments BEGIN SELECT RAISE(ABORT, 'scope assessments are append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS regulatory_audit_no_update BEFORE UPDATE ON regulatory_audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS regulatory_audit_no_delete BEFORE DELETE ON regulatory_audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS locked_rules_no_update BEFORE UPDATE ON regulatory_rules
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_rules_tenant_version ON regulatory_rules(tenant_id, regulation_version)",
+            "CREATE INDEX IF NOT EXISTS idx_assessments_tenant_version ON scope_assessments(tenant_id, regulation_version)",
+            "CREATE INDEX IF NOT EXISTS idx_imports_tenant_importer_year ON import_transactions(tenant_id, importer_id, calendar_year)",
+            ]
+            self._apply_migration(1, statements)
+            current = 1
+        if current < 2:
+            statements = [
+            "CREATE TRIGGER IF NOT EXISTS scope_assessments_no_update BEFORE UPDATE ON scope_assessments BEGIN SELECT RAISE(ABORT, 'scope assessments are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS scope_assessments_no_delete BEFORE DELETE ON scope_assessments BEGIN SELECT RAISE(ABORT, 'scope assessments are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS regulatory_audit_no_update BEFORE UPDATE ON regulatory_audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS regulatory_audit_no_delete BEFORE DELETE ON regulatory_audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END",
+            """CREATE TRIGGER IF NOT EXISTS locked_rules_no_insert BEFORE INSERT ON regulatory_rules
+            WHEN EXISTS (SELECT 1 FROM ruleset_locks l WHERE l.tenant_id=NEW.tenant_id AND l.regulation_version=NEW.regulation_version)
+            BEGIN SELECT RAISE(ABORT, 'locked ruleset cannot receive new rules'); END""",
+            """CREATE TRIGGER IF NOT EXISTS locked_rules_no_update BEFORE UPDATE ON regulatory_rules
             WHEN EXISTS (SELECT 1 FROM ruleset_locks l WHERE l.tenant_id=OLD.tenant_id AND l.regulation_version=OLD.regulation_version)
-            BEGIN SELECT RAISE(ABORT, 'locked ruleset cannot be changed'); END;
-            CREATE TRIGGER IF NOT EXISTS locked_rules_no_delete BEFORE DELETE ON regulatory_rules
+            BEGIN SELECT RAISE(ABORT, 'locked ruleset cannot be changed'); END""",
+            """CREATE TRIGGER IF NOT EXISTS locked_rules_no_delete BEFORE DELETE ON regulatory_rules
             WHEN EXISTS (SELECT 1 FROM ruleset_locks l WHERE l.tenant_id=OLD.tenant_id AND l.regulation_version=OLD.regulation_version)
-            BEGIN SELECT RAISE(ABORT, 'locked ruleset cannot be changed'); END;
-            """)
-            self.connection.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", (MIGRATION_VERSION, self._now()))
+            BEGIN SELECT RAISE(ABORT, 'locked ruleset cannot be changed'); END""",
+            "CREATE TRIGGER IF NOT EXISTS ruleset_locks_no_update BEFORE UPDATE ON ruleset_locks BEGIN SELECT RAISE(ABORT, 'ruleset locks are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS ruleset_locks_no_delete BEFORE DELETE ON ruleset_locks BEGIN SELECT RAISE(ABORT, 'ruleset locks are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS import_transactions_no_update BEFORE UPDATE ON import_transactions BEGIN SELECT RAISE(ABORT, 'import transactions are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS import_transactions_no_delete BEFORE DELETE ON import_transactions BEGIN SELECT RAISE(ABORT, 'import transactions are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS importers_no_update BEFORE UPDATE ON importers BEGIN SELECT RAISE(ABORT, 'importers are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS importers_no_delete BEFORE DELETE ON importers BEGIN SELECT RAISE(ABORT, 'importers are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS representatives_no_update BEFORE UPDATE ON representatives BEGIN SELECT RAISE(ABORT, 'representatives are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS representatives_no_delete BEFORE DELETE ON representatives BEGIN SELECT RAISE(ABORT, 'representatives are append-only'); END",
+            ]
+            self._apply_migration(2, statements)
+
+    def _apply_migration(self, version: int, statements: list[str]) -> None:
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            for index, statement in enumerate(statements, start=1):
+                self.connection.execute(statement)
+                if self._migration_failure_hook:
+                    self._migration_failure_hook(version, index)
+            self.connection.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", (version, self._now()))
             self.connection.commit()
         except Exception:
             self.connection.rollback()
@@ -181,6 +204,13 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
     def catalog_hash(self, tenant_id: str, regulation_version: str) -> str:
         return ruleset_catalog_hash(self.list_scope_rules(tenant_id, regulation_version))
 
+    def verify_ruleset_lock(self, tenant_id: str, regulation_version: str) -> bool:
+        row = self.connection.execute(
+            "SELECT catalog_hash FROM ruleset_locks WHERE tenant_id=? AND regulation_version=?",
+            (tenant_id, regulation_version),
+        ).fetchone()
+        return bool(row and row['catalog_hash'] == self.catalog_hash(tenant_id, regulation_version))
+
     @staticmethod
     def _assessment_from_row(row: sqlite3.Row) -> ScopeAssessment:
         return ScopeAssessment(
@@ -220,7 +250,7 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
                 stored.decision.value, json.dumps(list(stored.matched_rule_ids), ensure_ascii=False), stored.product_description,
                 int(stored.threshold_exempt), stored.assessment_fingerprint, catalog_hash, stored.reason,
                 json.dumps(list(stored.missing_information), ensure_ascii=False), self._now()))
-            self._append_audit(stored.tenant_id, 'SCOPE_ASSESSMENT', stored.assessment_id, 'RULESET_LOCKED', stored.regulation_version, {'catalog_hash': catalog_hash})
+            self._append_audit(stored.tenant_id, 'RULESET', stored.regulation_version, 'RULESET_LOCKED', stored.regulation_version, {'catalog_hash': catalog_hash})
             self.connection.execute("INSERT INTO ruleset_locks VALUES (?,?,?,?)", (stored.tenant_id, stored.regulation_version, catalog_hash, self._now()))
             self._append_audit(stored.tenant_id, 'SCOPE_ASSESSMENT', stored.assessment_id, 'SCOPE_ASSESSMENT_CREATED', stored.regulation_version, {'catalog_hash': catalog_hash, 'cn_code': stored.cn_code})
 
