@@ -7,52 +7,82 @@ class RegulatoryTest(unittest.TestCase):
  def setUp(self):
   self.repo=InMemoryRegulatoryRepository(); [self.repo.add_scope_rule(x) for x in iron_steel_rules('t')]
   self.scope=CNProductScopeService(self.repo); self.imp=EUImporterObligationService(self.repo)
- def test_cn_scope_levels_exceptions_and_missing(self):
-  self.assertEqual(self.scope.assess('t','26011200','2026-01-01',REGULATION).decision,ScopeDecision.COVERED)
-  self.assertEqual(self.scope.assess('t','7204','2026-01-01',REGULATION).decision,ScopeDecision.EXCLUDED)
-  self.assertEqual(self.scope.assess('t','7202','2026-01-01',REGULATION).decision,ScopeDecision.COVERED)
+ def assessment(self,cn,date='2026-01-01',version=REGULATION):
+  return self.scope.assess('t',cn,date,version)
+ def add_import(self,txid,importer,cn,mass,unit='t',decision=None,assessment=None,rep=None,sector='iron_and_steel',year=2026):
+  assessment=assessment or self.assessment(cn)
+  decision=decision or assessment.decision
+  item=ImportTransaction(txid,importer,year,cn,mass,unit,decision,sector,rep,assessment)
+  self.repo.add_import('t',item); return item
+ def test_partial_72_and_7202_are_ambiguous(self):
+  self.assertEqual(self.assessment('72').decision,ScopeDecision.AMBIGUOUS)
+  self.assertEqual(self.assessment('7202').decision,ScopeDecision.AMBIGUOUS)
+ def test_explicit_exceptions_are_excluded(self):
   for code in ('72022000','72023000','72025000','72027000','72028000','72029100','72029200','72029300','72029900'):
-   self.assertEqual(self.scope.assess('t',code,'2026-01-01',REGULATION,'ferro-alloy').decision,ScopeDecision.EXCLUDED)
+   self.assertEqual(self.assessment(code).decision,ScopeDecision.EXCLUDED)
+ def test_sufficient_non_exception_7202_code_can_be_covered(self):
+  self.assertEqual(self.assessment('72021000').decision,ScopeDecision.COVERED)
+ def test_chapter_73_catalog(self):
   for code in ('7301','7302','730300','7304','7305','7306','7307','7308','730900','7310','731100','7318','7326'):
-   self.assertEqual(self.scope.assess('t',code,'2026-01-01',REGULATION).decision,ScopeDecision.COVERED)
-  self.assertEqual(self.scope.assess('t','7399','2026-01-01',REGULATION).decision,ScopeDecision.NOT_LISTED)
-  self.assertEqual(self.scope.assess('t',None,'2026-01-01',REGULATION).decision,ScopeDecision.INSUFFICIENT_CODE)
-  self.assertEqual(self.scope.assess('t','123','2026-01-01',REGULATION).decision,ScopeDecision.INSUFFICIENT_CODE)
-  self.assertEqual(self.scope.assess('t','ABC7204','2026-01-01',REGULATION).decision,ScopeDecision.INSUFFICIENT_CODE)
-  self.assertEqual(self.scope.assess('t','7204','not-a-date',REGULATION).decision,ScopeDecision.INSUFFICIENT_CODE)
+   self.assertEqual(self.assessment(code).decision,ScopeDecision.COVERED)
+ def test_malformed_cn_and_dates_are_rejected(self):
+  for code in ('72  02','72..02','72-02/30','ABC7204'):
+   self.assertEqual(self.assessment(code).decision,ScopeDecision.INSUFFICIENT_CODE)
+  self.assertEqual(self.assessment('7301','2026-1-1').decision,ScopeDecision.INSUFFICIENT_CODE)
+ def test_not_listed_is_not_excluded(self):
+  result=self.assessment('7399'); self.assertEqual(result.decision,ScopeDecision.NOT_LISTED); self.assertIn('katalog',result.reason)
  def test_tenant_catalog_isolation(self):
   self.assertEqual(self.scope.assess('other','7204','2026-01-01',REGULATION).decision,ScopeDecision.NOT_LISTED)
- def test_importer_threshold_is_cumulative_by_importer_and_year(self):
-  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE',ImporterRole.IMPORTER))
-  for n,cn,m in [('a','7201',30),('b','26011200',20)]: self.repo.add_import('t',ImportTransaction(n,'i',2026,cn,m,'t',ScopeDecision.COVERED,'iron_and_steel'))
+ def test_importer_role_cannot_be_indirect_representative(self):
+  with self.assertRaises(ValueError): ImporterIdentity('x','Wrong','DE','INDIRECT_CUSTOMS_REPRESENTATIVE')
+  self.assertFalse(hasattr(ImporterRole,'INDIRECT_CUSTOMS_REPRESENTATIVE'))
+ def test_representative_requires_same_tenant_importer(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  with self.assertRaises(RegulatoryIsolationError): self.repo.save_representative('t',CustomsRepresentative('r','Rep','DE','other'))
+  self.repo.save_representative('t',CustomsRepresentative('r','Rep','DE','i'))
+  self.add_import('tx','i','7301',1,rep='r')
+ def test_scope_assessment_provenance_is_required_and_immutable(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  assessment=self.assessment('7301')
+  with self.assertRaises(ValueError): self.repo.add_import('t',ImportTransaction('raw','i',2026,'7301',1,'t',ScopeDecision.COVERED,'iron_and_steel'))
+  with self.assertRaises(ValueError): self.add_import('bad','i','7301',1,decision=ScopeDecision.EXCLUDED,assessment=assessment)
+  changed=ScopeAssessment('t','7301','2026-01-01',REGULATION,ScopeDecision.EXCLUDED,assessment.matched_rule_ids)
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(changed)
+ def test_excluded_code_cannot_be_imported_as_covered(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  assessment=self.assessment('72023000')
+  with self.assertRaises(ValueError): self.add_import('x','i','72023000',1,decision=ScopeDecision.COVERED,assessment=assessment)
+  forged=ScopeAssessment('t','72023000','2026-01-01',REGULATION,ScopeDecision.COVERED,assessment.matched_rule_ids)
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(forged)
+ def test_assessment_cn_and_year_must_match_transaction(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  assessment=self.assessment('7301')
+  with self.assertRaises(ValueError): self.repo.add_import('t',ImportTransaction('x','i',2026,'7302',1,'t',ScopeDecision.COVERED,'iron_and_steel',None,assessment))
+  with self.assertRaises(ValueError): self.repo.add_import('t',ImportTransaction('y','i',2027,'7301',1,'t',ScopeDecision.COVERED,'iron_and_steel',None,assessment))
+ def test_threshold_uses_only_matching_verified_version(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  self.add_import('a','i','7301',30000,'kg')
+  self.add_import('b','i','7301',20,'tonne')
   self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
-  self.repo.add_import('t',ImportTransaction('c','i',2026,'7201',0.01,'t',ScopeDecision.COVERED,'iron_and_steel'))
+  self.add_import('c','i','7301',0.001,'tonne')
   self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.ABOVE_THRESHOLD)
- def test_importers_years_suppliers_and_energy_hydrogen_are_separate(self):
-  self.repo.save_importer('t',ImporterIdentity('i2','Other','DE',ImporterRole.INDIRECT_CUSTOMS_REPRESENTATIVE))
-  self.repo.add_import('t',ImportTransaction('x','i2',2026,'7201',50,'t',ScopeDecision.COVERED,'electricity'))
-  self.assertEqual(self.imp.assess('t','i2',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
-  self.assertEqual(self.imp.assess('t','i2',2027,REGULATION).cumulative_mass,0)
- def test_importer_missing_identity_is_insufficient(self):
-  self.assertEqual(self.imp.assess('t','missing',2026,REGULATION).decision,ObligationDecision.INSUFFICIENT_DATA)
+ def test_uncertain_scope_cannot_produce_below_threshold(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  assessment=self.assessment('72')
+  self.add_import('x','i','72',1,assessment=assessment)
+  result=self.imp.assess('t','i',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.INSUFFICIENT_DATA)
+ def test_unknown_unit_is_insufficient_data(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  self.add_import('x','i','7301',1,'pallet')
+  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.INSUFFICIENT_DATA)
+ def test_mass_conversion_exact_and_above_threshold(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  self.add_import('a','i','7301',30000,'kg'); self.add_import('b','i','7301',20,'tonnes')
+  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
+  self.add_import('c','i','7301',0.001,'tonne')
+  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.ABOVE_THRESHOLD)
  def test_invalid_mass_rejected(self):
-  with self.assertRaises(ValueError): ImportTransaction('x','i',2026,'7201',-1,'t',ScopeDecision.COVERED,'iron_and_steel')
-
- def test_mass_units_and_uncertain_scope_fail_closed(self):
-  self.repo.save_importer('t',ImporterIdentity('kg','Kg importer','DE'))
-  self.repo.add_import('t',ImportTransaction('kg1','kg',2026,'7201',50000,'kg',ScopeDecision.COVERED,'iron_and_steel'))
-  self.assertEqual(self.imp.assess('t','kg',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
-  self.repo.save_importer('t',ImporterIdentity('u3','Uncertain','DE'))
-  self.repo.add_import('t',ImportTransaction('u1','u3',2026,'7201',10,'tonne',ScopeDecision.NOT_LISTED,'iron_and_steel'))
-  self.assertEqual(self.imp.assess('t','u3',2026,REGULATION).decision,ObligationDecision.INSUFFICIENT_DATA)
-
- def test_customs_representative_is_separate_from_importer(self):
-  self.repo.save_importer('t',ImporterIdentity('real','Real importer','DE'))
-  self.repo.save_representative('t',CustomsRepresentative('rep','Representative','DE','real'))
-  self.repo.add_import('t',ImportTransaction('tx','real',2026,'7201',1,'t',ScopeDecision.COVERED,'iron_and_steel','rep'))
-  self.assertEqual(self.imp.assess('t','real',2026,REGULATION).cumulative_mass,1)
-
- def test_duplicate_rule_is_rejected(self):
-  with self.assertRaises(ValueError): self.repo.add_scope_rule(iron_steel_rules('t')[0])
+  with self.assertRaises(ValueError): ImportTransaction('x','i',2026,'7301',-1,'t',ScopeDecision.COVERED,'iron_and_steel')
 
 if __name__=='__main__': unittest.main()

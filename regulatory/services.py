@@ -1,25 +1,44 @@
 from __future__ import annotations
 from datetime import date
+import re
 from regulatory.models import *
 
 class RegulatoryIsolationError(PermissionError): pass
+
 class RegulatoryRepository:
     def add_scope_rule(self, rule: CNScopeRule) -> None: raise NotImplementedError
     def list_scope_rules(self, tenant_id: str, regulation_version: str) -> list[CNScopeRule]: raise NotImplementedError
+    def save_scope_assessment(self, assessment: ScopeAssessment) -> None: raise NotImplementedError
+    def get_scope_assessment(self, tenant_id: str, assessment_id: str) -> ScopeAssessment|None: raise NotImplementedError
     def save_importer(self, tenant_id: str, importer: ImporterIdentity) -> None: raise NotImplementedError
     def get_importer(self, tenant_id: str, importer_id: str) -> ImporterIdentity|None: raise NotImplementedError
     def save_representative(self, tenant_id: str, representative: CustomsRepresentative) -> None: raise NotImplementedError
     def get_representative(self, tenant_id: str, representative_id: str) -> CustomsRepresentative|None: raise NotImplementedError
     def add_import(self, tenant_id: str, item: ImportTransaction) -> None: raise NotImplementedError
-    def list_imports(self, tenant_id: str, importer_id: str, year: int) -> list[ImportTransaction]: raise NotImplementedError
+    def list_imports(self, tenant_id: str, importer_id: str, year: int, regulation_version: str|None=None) -> list[ImportTransaction]: raise NotImplementedError
 
 class InMemoryRegulatoryRepository(RegulatoryRepository):
-    def __init__(self): self.rules={}; self.importers={}; self.representatives={}; self.imports={}
+    def __init__(self):
+        self.rules={}; self.assessments={}; self.importers={}; self.representatives={}; self.imports={}
     def add_scope_rule(self, rule):
         key=(rule.tenant_id,rule.regulation_version,rule.scope_rule_id)
         if any((r.tenant_id,r.regulation_version,r.scope_rule_id)==key for values in self.rules.values() for r in values): raise ValueError('Mükerrer regulatory kural kimliği.')
         self.rules.setdefault(rule.tenant_id,[]).append(rule)
     def list_scope_rules(self, tenant_id, regulation_version): return [r for r in self.rules.get(tenant_id,[]) if r.regulation_version==regulation_version and r.record_status=='active']
+    def save_scope_assessment(self, assessment):
+        if assessment.assessment_id != assessment.identity(): raise ValueError('Scope assessment değiştirilemez veya geçersiz.')
+        if assessment.decision in (ScopeDecision.COVERED,ScopeDecision.EXCLUDED):
+            rules={r.scope_rule_id:r for r in self.list_scope_rules(assessment.tenant_id,assessment.regulation_version)}
+            matched=[rules.get(rule_id) for rule_id in assessment.matched_rule_ids]
+            if not matched or any(rule is None for rule in matched) or any(not assessment.cn_code.startswith(rule.match_prefix or rule.cn_code) for rule in matched):
+                raise ValueError('Scope assessment doğrulanmış kural referansı içermiyor.')
+            if assessment.decision is ScopeDecision.COVERED and all(rule.rule_type is RuleType.EXCLUDE for rule in matched): raise ValueError('EXCLUDED kural COVERED olarak kaydedilemez.')
+            if assessment.decision is ScopeDecision.EXCLUDED and all(rule.rule_type is not RuleType.EXCLUDE for rule in matched): raise ValueError('EXCLUDE olmayan kural EXCLUDED olarak kaydedilemez.')
+        key=(assessment.tenant_id,assessment.assessment_id)
+        existing=self.assessments.get(key)
+        if existing is not None and existing != assessment: raise ValueError('Scope assessment geçmişi değiştirilemez.')
+        self.assessments[key]=assessment
+    def get_scope_assessment(self, tenant_id, assessment_id): return self.assessments.get((tenant_id,assessment_id))
     def save_importer(self, tenant_id, importer): self.importers[(tenant_id,importer.importer_id)]=importer
     def get_importer(self, tenant_id, importer_id): return self.importers.get((tenant_id,importer_id))
     def save_representative(self, tenant_id, representative):
@@ -29,22 +48,47 @@ class InMemoryRegulatoryRepository(RegulatoryRepository):
     def add_import(self, tenant_id, item):
         if self.get_importer(tenant_id,item.importer_id) is None: raise RegulatoryIsolationError('İthalatçı tenant içinde bulunamadı.')
         if item.representative_id and self.get_representative(tenant_id,item.representative_id) is None: raise RegulatoryIsolationError('Gümrük temsilcisi tenant içinde bulunamadı.')
+        assessment=item.scope_assessment
+        if assessment is None: raise ValueError('Import transaction doğrulanmış scope assessment gerektirir.')
+        stored=self.get_scope_assessment(tenant_id,assessment.assessment_id)
+        if stored is None or stored != assessment: raise ValueError('Scope assessment repository içinde doğrulanmamış.')
+        if assessment.cn_code != normalize_cn_code(item.cn_code) or assessment.decision != item.scope_decision: raise ValueError('Transaction ve scope assessment uyuşmuyor.')
+        if assessment.evaluation_date[:4] != str(item.calendar_year): raise ValueError('Transaction yılı ve scope değerlendirme tarihi uyuşmuyor.')
         self.imports.setdefault(tenant_id,[]).append(item)
-    def list_imports(self, tenant_id, importer_id, year): return [x for x in self.imports.get(tenant_id,[]) if x.importer_id==importer_id and x.calendar_year==year]
+    def list_imports(self, tenant_id, importer_id, year, regulation_version=None):
+        result=[]
+        for x in self.imports.get(tenant_id,[]):
+            if x.importer_id==importer_id and x.calendar_year==year and (regulation_version is None or x.scope_assessment.regulation_version==regulation_version): result.append(x)
+        return result
 
 class CNProductScopeService:
     def __init__(self, repository): self.repository=repository
     def assess(self, tenant_id, cn_code, evaluation_date, regulation_version, product_description=None):
-        try: normalized=normalize_cn_code(cn_code); date.fromisoformat(evaluation_date)
-        except ValueError as exc: return ScopeAssessment(ScopeDecision.INSUFFICIENT_CODE,'' if not cn_code else str(cn_code),regulation_version,reason=str(exc))
-        if not normalized: return ScopeAssessment(ScopeDecision.INSUFFICIENT_CODE,normalized,regulation_version,reason='CN kodu gerekli.')
-        candidates=[r for r in self.repository.list_scope_rules(tenant_id,regulation_version) if normalized.startswith(r.match_prefix or r.cn_code) and r.effective_from<=evaluation_date and (not r.effective_to or evaluation_date<=r.effective_to)]
-        if not candidates: return ScopeAssessment(ScopeDecision.NOT_LISTED,normalized,regulation_version,reason='Katalogda geçerli kural yok; katalog eksikliği nedeniyle kesin dışlama yapılmadı.')
+        try:
+            normalized=normalize_cn_code(cn_code)
+            if not isinstance(evaluation_date,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',evaluation_date): raise ValueError('evaluation_date YYYY-MM-DD biçiminde olmalıdır.')
+            date.fromisoformat(evaluation_date)
+        except (TypeError,ValueError) as exc:
+            result=ScopeAssessment(tenant_id,'', '2000-01-01', regulation_version, ScopeDecision.INSUFFICIENT_CODE, reason=str(exc))
+            return result
+        rules=self.repository.list_scope_rules(tenant_id,regulation_version)
+        candidates=[r for r in rules if normalized.startswith(r.match_prefix or r.cn_code) and r.effective_from<=evaluation_date and (not r.effective_to or evaluation_date<=r.effective_to)]
+        if not candidates:
+            result=ScopeAssessment(tenant_id,normalized,evaluation_date,regulation_version,ScopeDecision.NOT_LISTED,reason='Katalogda geçerli kural yok; katalog eksikliği nedeniyle kesin dışlama yapılmadı.')
+            self.repository.save_scope_assessment(result); return result
         best_level=max(r.code_level for r in candidates); same=[r for r in candidates if r.code_level==best_level]
-        if len({r.rule_type for r in same})>1: return ScopeAssessment(ScopeDecision.AMBIGUOUS,normalized,regulation_version,tuple(r.scope_rule_id for r in same),reason='Çakışan geçerli kurallar.')
-        best=same[0]
-        if best.description_condition and not product_description: return ScopeAssessment(ScopeDecision.AMBIGUOUS,normalized,regulation_version,(best.scope_rule_id,),('product_description',),'Ürün açıklaması kararı etkiliyor.')
-        return ScopeAssessment(ScopeDecision.COVERED if best.rule_type in (RuleType.INCLUDE,RuleType.EX_ENTRY) else ScopeDecision.EXCLUDED,normalized,regulation_version,(best.scope_rule_id,),reason=best.description)
+        if len({r.rule_type for r in same})>1:
+            decision=ScopeDecision.AMBIGUOUS; ids=tuple(r.scope_rule_id for r in same); reason='Çakışan geçerli kurallar.'
+        else:
+            best=same[0]; ids=(best.scope_rule_id,)
+            descendants=[r for r in rules if (r.match_prefix or r.cn_code).startswith(normalized) and (r.match_prefix or r.cn_code)!=normalized]
+            if len(normalized)<8 and any(r.rule_type != best.rule_type for r in descendants):
+                decision=ScopeDecision.AMBIGUOUS; reason='Kısmi CN kodunun altında farklı hukuki kapsam kuralları bulunuyor.'
+            elif best.description_condition and not product_description:
+                decision=ScopeDecision.AMBIGUOUS; reason='Ürün açıklaması kararı etkiliyor.'
+            else: decision=ScopeDecision.COVERED if best.rule_type in (RuleType.INCLUDE,RuleType.EX_ENTRY) else ScopeDecision.EXCLUDED; reason=best.description
+        result=ScopeAssessment(tenant_id,normalized,evaluation_date,regulation_version,decision,ids,reason=reason)
+        self.repository.save_scope_assessment(result); return result
 
 class EUImporterObligationService:
     THRESHOLD_TONNES=50.0
@@ -57,11 +101,11 @@ class EUImporterObligationService:
         raise ValueError('Bilinmeyen kütle birimi.')
     def assess(self, tenant_id, importer_id, calendar_year, regulation_version):
         if self.repository.get_importer(tenant_id,importer_id) is None: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=('importer_identity',),regulation_version=regulation_version,reason='İthalatçı kimliği bulunamadı.')
-        items=self.repository.list_imports(tenant_id,importer_id,calendar_year)
-        uncertain=[x.transaction_id for x in items if x.scope_decision in (ScopeDecision.AMBIGUOUS,ScopeDecision.INSUFFICIENT_CODE,ScopeDecision.NOT_LISTED)]
+        items=self.repository.list_imports(tenant_id,importer_id,calendar_year,regulation_version)
+        uncertain=[x.transaction_id for x in items if x.scope_assessment is None or x.scope_assessment.decision in (ScopeDecision.AMBIGUOUS,ScopeDecision.INSUFFICIENT_CODE,ScopeDecision.NOT_LISTED)]
         if uncertain: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=tuple(f'uncertain_scope:{x}' for x in uncertain),regulation_version=regulation_version,reason='Bazı ithalatların CN kapsamı kesin değil.')
         try: masses=[(x,self._tonnes(x)) for x in items]
         except ValueError as exc: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=('mass_unit',),regulation_version=regulation_version,reason=str(exc))
-        total=sum(m for x,m in masses if x.scope_decision==ScopeDecision.COVERED and x.sector.lower() not in ('electricity','hydrogen'))
-        decision=ObligationDecision.ABOVE_THRESHOLD if total>50 else ObligationDecision.BELOW_THRESHOLD
-        return ImporterObligationAssessment(decision,importer_id,calendar_year,total,reason='Kümülatif ithalatçı/yıl net kütlesi ton cinsinden 50 ton eşiğiyle karşılaştırıldı.',regulation_version=regulation_version)
+        total=sum(m for x,m in masses if x.scope_decision==ScopeDecision.COVERED and x.scope_assessment.regulation_version==regulation_version and x.sector.lower() not in ('electricity','hydrogen'))
+        decision=ObligationDecision.ABOVE_THRESHOLD if total>self.THRESHOLD_TONNES else ObligationDecision.BELOW_THRESHOLD
+        return ImporterObligationAssessment(decision,importer_id,calendar_year,total,reason='Kümülatif doğrulanmış kapsam kararları ton cinsinden 50 ton eşiğiyle karşılaştırıldı.',regulation_version=regulation_version)
