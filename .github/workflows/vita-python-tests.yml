@@ -2,9 +2,9 @@ name: VITA Python Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/ges-calculator-validation]
   push:
-    branches: [main, "fix/**"]
+    branches: [main, "fix/**", test/anne-vita-e2e-contract]
 
 permissions:
   contents: read
