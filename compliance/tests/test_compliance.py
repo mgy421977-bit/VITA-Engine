@@ -29,7 +29,8 @@ class ComplianceTests(unittest.TestCase):
         report = AssessmentService().assess(company, "2025")
         energy_rule = report.rule_results[0]
         self.assertEqual(round(report.total_tep), 1000)
-        self.assertEqual(energy_rule.status, "NON_COMPLIANT")
+        self.assertEqual(energy_rule.status, "NEEDS_EXPERT_REVIEW")
+        self.assertIn("tek başına tüketim verisi ihlal kanıtı değildir", energy_rule.reason)
 
     def test_missing_emission_capacity_is_unknown(self):
         company = CompanyProfile(
