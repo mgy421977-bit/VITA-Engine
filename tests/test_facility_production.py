@@ -55,4 +55,31 @@ class FacilityProductionTest(unittest.TestCase):
         self.r.save_product('t',Product('t','c','p','P','P','steel','t')); self.r.save_route('t',ProductionRoute('t','c','f1','l1','r','R','R')); self.r.save_reporting_period('t',ReportingPeriod('t','c','rp','P','2025-01-01','2025-12-31'))
         with self.assertRaises(Exception): self.r.save_production_record('t',ProductionRecord('t','c','f2','l2','p','r','rp','x',1,'t'))
 
+    def test_different_companies_cannot_share_production_dependencies(self):
+        self.r.save_user(User('u2','u2@x','User 2')); self.r.add_membership(TenantMembership('t','u2','tenant_member'))
+        self.r.create_company_with_access('t',Company('t','c2','Company 2','TR'),CompanyAccess('t','c2','u','company_admin','u'))
+        self.r.save_product('t',Product('t','c','p','P','P','steel','t'))
+        with self.assertRaises(Exception): self.r.save_production_record('t',ProductionRecord('t','c2','f','l','p','r','rp','cross',1,'t'))
+        self.assertIsNone(self.r.get_product('t','c2','p'))
+
+    def test_unauthorized_user_cannot_write_and_suspended_tenant_cannot_add_step(self):
+        self.r.save_user(User('u2','u2@x','User 2')); self.r.add_membership(TenantMembership('t','u2','tenant_member'))
+        service=ProductionService(self.r)
+        with self.assertRaises(TenantIsolationError): service.add_product('t','u2',Product('t','c','blocked','B','B','steel','t'))
+        self._context(); self.r.save_process('t',Process('t','c','pr','PR','Process','steel')); self.r.save_route_step('t',ProductionRouteStep('t','c','r','pr',1))
+        self.r.connection.execute("UPDATE tenants SET status='suspended' WHERE tenant_id='t'"); self.r.connection.commit()
+        with self.assertRaises(TenantIsolationError): self.r.save_route_step('t',ProductionRouteStep('t','c','r','pr2',2))
+
+    def test_non_overlapping_periods_and_different_company_periods_are_allowed(self):
+        self.r.save_reporting_period('t',ReportingPeriod('t','c','a','A','2025-01-01','2025-06-30'))
+        self.r.save_reporting_period('t',ReportingPeriod('t','c','b','B','2025-07-01','2025-12-31'))
+        self.r.create_company_with_access('t',Company('t','c2','Company 2','TR'),CompanyAccess('t','c2','u','company_admin','u'))
+        self.r.save_reporting_period('t',ReportingPeriod('t','c2','a','A','2025-01-01','2025-12-31'))
+        self.assertEqual(len(self.r.list_reporting_periods('t','c')),2)
+        self.assertEqual(len(self.r.list_reporting_periods('t','c2')),1)
+
+    def test_end_date_alone_is_checked_against_period(self):
+        self._context(); service=ProductionService(self.r)
+        with self.assertRaises(ValueError): service.add_record('t','u',ProductionRecord('t','c','f','l','p','r','rp','bad-end',1,'t',None,'2026-01-01'))
+
 if __name__ == '__main__': unittest.main()

@@ -247,7 +247,7 @@ class SQLiteRepository:
         self._require_active_tenant(tenant_id); self._require_company(tenant_id, company_id)
         r=self.connection.execute("SELECT * FROM production_routes WHERE tenant_id=? AND company_id=? AND route_id=?",(tenant_id,company_id,route_id)).fetchone(); return ProductionRoute(**dict(r)) if r else None
     def save_route_step(self, tenant_id, x):
-        self._assert_tenant_match(tenant_id,x.tenant_id); self.connection.execute("INSERT INTO production_route_steps VALUES (?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.route_id,x.process_id,x.step_order,x.description)); self.connection.commit()
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO production_route_steps VALUES (?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.route_id,x.process_id,x.step_order,x.description)); self.connection.commit()
     def save_reporting_period(self, tenant_id, x):
         self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id)
         try:
