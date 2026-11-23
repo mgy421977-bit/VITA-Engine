@@ -65,6 +65,36 @@ class SQLiteRegulatoryRepositoryTest(unittest.TestCase):
             self.repo.connection.execute("DELETE FROM ruleset_locks WHERE tenant_id='tenant-a'")
         self.repo.add_scope_rule(replace(iron_steel_rules('tenant-a')[0], scope_rule_id='NEW-VERSION', regulation_version='v2'))
 
+    def test_each_successful_rule_add_has_rule_audit_and_duplicate_has_none(self):
+        rule = replace(iron_steel_rules('tenant-a')[0], scope_rule_id='AUDITED-V2', regulation_version='v2')
+        before = self.repo.connection.execute("SELECT COUNT(*) FROM regulatory_audit WHERE event_type='RULE_ADDED'").fetchone()[0]
+        self.repo.add_scope_rule(rule)
+        events = self.repo.connection.execute(
+            "SELECT entity_type, entity_id, regulation_version, event_payload FROM regulatory_audit WHERE event_type='RULE_ADDED' AND entity_id=?",
+            (rule.scope_rule_id,),
+        ).fetchall()
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0][0], events[0][1], events[0][2]), ('RULE', rule.scope_rule_id, rule.regulation_version))
+        self.assertEqual(json.loads(events[0][3])['scope_rule_id'], rule.scope_rule_id)
+        with self.assertRaises(ValueError):
+            self.repo.add_scope_rule(rule)
+        self.assertEqual(self.repo.connection.execute("SELECT COUNT(*) FROM regulatory_audit WHERE event_type='RULE_ADDED'").fetchone()[0], before + 1)
+
+    def test_direct_sql_insert_into_unlocked_ruleset_is_rejected_and_not_audited(self):
+        rule = replace(iron_steel_rules('tenant-a')[0], scope_rule_id='SQL-BYPASS', regulation_version='v2')
+        before = self.repo.connection.execute("SELECT COUNT(*) FROM regulatory_audit WHERE event_type='RULE_ADDED'").fetchone()[0]
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.repo.connection.execute(
+                "INSERT INTO regulatory_rules VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (rule.tenant_id, rule.scope_rule_id, rule.regulation_id, rule.regulation_version, rule.cn_code,
+                 rule.sector, rule.code_level, rule.description, rule.rule_type.value, rule.description_condition,
+                 json.dumps(list(rule.greenhouse_gases)), rule.effective_from, rule.effective_to, rule.source_title,
+                 rule.source_url, rule.source_article_or_annex, rule.publication_date, rule.retrieved_at,
+                 rule.record_status, rule.match_prefix, int(rule.threshold_exempt)),
+            )
+        self.assertEqual(self.repo.connection.execute("SELECT COUNT(*) FROM regulatory_rules WHERE scope_rule_id='SQL-BYPASS'").fetchone()[0], 0)
+        self.assertEqual(self.repo.connection.execute("SELECT COUNT(*) FROM regulatory_audit WHERE event_type='RULE_ADDED'").fetchone()[0], before)
+
     def test_old_assessment_keeps_catalog_hash_and_can_be_revalidated(self):
         assessment = self._assessment()
         stored = self.repo.get_scope_assessment('tenant-a', assessment.assessment_id)
@@ -163,7 +193,35 @@ class SQLiteRegulatoryRepositoryTest(unittest.TestCase):
         self.assertEqual(connection.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0], 0)
         self.assertIsNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='regulatory_rules'").fetchone())
         SQLiteRegulatoryRepository(connection=connection)
-        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 2)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 3)
+        connection.close()
+
+    def test_failed_migration_two_rolls_back_only_migration_two_and_retries(self):
+        migration_path = os.path.join(self.tmp.name, 'migration-two.sqlite3')
+        seed = SQLiteRegulatoryRepository(migration_path)
+        seed.save_importer('tenant-a', ImporterIdentity('existing', 'Existing', 'DE'))
+        seed.close()
+        connection = sqlite3.connect(migration_path, isolation_level=None)
+        for trigger in ('scope_assessments_no_update', 'scope_assessments_no_delete', 'regulatory_audit_no_update',
+                        'regulatory_audit_no_delete', 'locked_rules_no_insert', 'locked_rules_no_update',
+                        'locked_rules_no_delete', 'ruleset_locks_no_update', 'ruleset_locks_no_delete',
+                        'import_transactions_no_update', 'import_transactions_no_delete', 'importers_no_update',
+                        'importers_no_delete', 'representatives_no_update', 'representatives_no_delete',
+                        'regulatory_rules_authorized_insert'):
+            connection.execute(f'DROP TRIGGER IF EXISTS {trigger}')
+        connection.execute('DELETE FROM schema_migrations WHERE version>=2')
+        def fail(version, index):
+            if version == 2 and index == 4:
+                raise RuntimeError('artificial migration two failure')
+        with self.assertRaises(RuntimeError):
+            SQLiteRegulatoryRepository(connection=connection, migration_failure_hook=fail)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 1)
+        self.assertEqual(connection.execute("SELECT COUNT(*) FROM importers WHERE importer_id='existing'").fetchone()[0], 1)
+        self.assertIsNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='regulatory_audit_no_update'").fetchone())
+        SQLiteRegulatoryRepository(connection=connection)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 3)
+        self.assertIsNotNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='regulatory_audit_no_update'").fetchone())
+        self.assertEqual(connection.execute("SELECT COUNT(*) FROM importers WHERE importer_id='existing'").fetchone()[0], 1)
         connection.close()
 
     def test_transaction_failure_rolls_back_importer_and_audit(self):

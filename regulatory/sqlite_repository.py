@@ -14,11 +14,16 @@ from regulatory.models import (
 )
 from regulatory.services import RegulatoryIsolationError, RegulatoryRepository, _calculate_scope
 
-MIGRATION_VERSION = 2
+MIGRATION_VERSION = 3
 
 
 class SQLiteRegulatoryRepository(RegulatoryRepository):
-    """Tenant-scoped, append-oriented SQLite implementation of the regulatory repository."""
+    """Tenant-scoped, append-oriented SQLite implementation of the regulatory repository.
+
+    Rule INSERTs are fail-closed at the connection/trigger boundary unless the
+    repository authorization scope is active. This does not protect against a
+    party with full SQLite file or database-administrator access.
+    """
 
     def __init__(self, database: str = ":memory:", connection: sqlite3.Connection | None = None, migration_failure_hook=None):
         self._owns_connection = connection is None
@@ -27,6 +32,8 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA busy_timeout = 5000")
         self._migration_failure_hook = migration_failure_hook
+        self._rule_write_depth = 0
+        self.connection.create_function('regulatory_rule_write_authorized', 0, lambda: int(self._rule_write_depth > 0))
         self._migrate()
 
     def close(self) -> None:
@@ -130,6 +137,13 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
             "CREATE TRIGGER IF NOT EXISTS representatives_no_delete BEFORE DELETE ON representatives BEGIN SELECT RAISE(ABORT, 'representatives are append-only'); END",
             ]
             self._apply_migration(2, statements)
+            current = 2
+        if current < 3:
+            self._apply_migration(3, [
+                """CREATE TRIGGER IF NOT EXISTS regulatory_rules_authorized_insert BEFORE INSERT ON regulatory_rules
+                WHEN regulatory_rule_write_authorized() <> 1
+                BEGIN SELECT RAISE(ABORT, 'rules must be added through repository'); END""",
+            ])
 
     def _apply_migration(self, version: int, statements: list[str]) -> None:
         self.connection.execute("BEGIN IMMEDIATE")
@@ -143,6 +157,14 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
         except Exception:
             self.connection.rollback()
             raise
+
+    @contextmanager
+    def _authorized_rule_write(self) -> Iterator[None]:
+        self._rule_write_depth += 1
+        try:
+            yield
+        finally:
+            self._rule_write_depth -= 1
 
     @staticmethod
     def _now() -> str:
@@ -185,17 +207,24 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
         with self._write_transaction():
             if self.connection.execute("SELECT 1 FROM ruleset_locks WHERE tenant_id=? AND regulation_version=?", (rule.tenant_id, rule.regulation_version)).fetchone():
                 raise ValueError('Kilitli regulation version değiştirilemez; yeni sürüm oluşturulmalı.')
+            first_rule = self.connection.execute(
+                "SELECT 1 FROM regulatory_rules WHERE tenant_id=? AND regulation_version=? LIMIT 1",
+                (rule.tenant_id, rule.regulation_version),
+            ).fetchone() is None
             try:
-                self.connection.execute("INSERT INTO regulatory_rules VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-                    rule.tenant_id, rule.scope_rule_id, rule.regulation_id, rule.regulation_version, rule.cn_code,
-                    rule.sector, rule.code_level, rule.description, rule.rule_type.value, rule.description_condition,
-                    json.dumps(list(rule.greenhouse_gases), ensure_ascii=False, separators=(',', ':')), rule.effective_from,
-                    rule.effective_to, rule.source_title, rule.source_url, rule.source_article_or_annex,
-                    rule.publication_date, rule.retrieved_at, rule.record_status, rule.match_prefix, int(rule.threshold_exempt)))
+                with self._authorized_rule_write():
+                    self.connection.execute("INSERT INTO regulatory_rules VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                        rule.tenant_id, rule.scope_rule_id, rule.regulation_id, rule.regulation_version, rule.cn_code,
+                        rule.sector, rule.code_level, rule.description, rule.rule_type.value, rule.description_condition,
+                        json.dumps(list(rule.greenhouse_gases), ensure_ascii=False, separators=(',', ':')), rule.effective_from,
+                        rule.effective_to, rule.source_title, rule.source_url, rule.source_article_or_annex,
+                        rule.publication_date, rule.retrieved_at, rule.record_status, rule.match_prefix, int(rule.threshold_exempt)))
             except sqlite3.IntegrityError as exc:
                 raise ValueError('Mükerrer regulatory kural kimliği.') from exc
-            if not self.connection.execute("SELECT 1 FROM regulatory_rules WHERE tenant_id=? AND regulation_version=? LIMIT 1 OFFSET 1", (rule.tenant_id, rule.regulation_version)).fetchone():
+            rule_hash = ruleset_catalog_hash([rule])
+            if first_rule:
                 self._append_audit(rule.tenant_id, 'RULESET', rule.regulation_version, 'RULESET_CREATED', rule.regulation_version, {'scope_rule_id': rule.scope_rule_id})
+            self._append_audit(rule.tenant_id, 'RULE', rule.scope_rule_id, 'RULE_ADDED', rule.regulation_version, {'scope_rule_id': rule.scope_rule_id, 'rule_hash': rule_hash})
 
     def list_scope_rules(self, tenant_id: str, regulation_version: str) -> list[CNScopeRule]:
         rows = self.connection.execute("SELECT * FROM regulatory_rules WHERE tenant_id=? AND regulation_version=? AND record_status='active' ORDER BY scope_rule_id", (tenant_id, regulation_version)).fetchall()
