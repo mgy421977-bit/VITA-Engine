@@ -44,6 +44,7 @@ class ZoomBridge:
         self._session_dir: Optional[Path] = None
         self._participants: Dict[str, dict] = {}
         self._manifest_path: Optional[Path] = None
+        self._json_processed: set[str] = set()
 
     @staticmethod
     def _zoom_is_running() -> list[int]:
@@ -69,12 +70,12 @@ class ZoomBridge:
     @staticmethod
     def _candidate_roots() -> list[Path]:
         home = Path.home()
+        # Only scan Zoom's conventional recording folders. Broad roots such as
+        # Downloads, Desktop, or the entire application-data directory can
+        # contain unrelated private documents and must never be crawled.
         roots = [
             home / "Documents" / "Zoom",
-            home / "Downloads",
-            home / "Desktop",
             home / "Videos" / "Zoom",
-            Path(os.getenv("LOCALAPPDATA", home)) / "Zoom",
         ]
         return [p for p in roots if p.exists()]
 
@@ -216,17 +217,28 @@ class ZoomBridge:
                 for value in obj:
                     yield from walk(value)
 
-        for item in walk(data):
+        for item_index, item in enumerate(walk(data)):
             name = item.get("user_name") or item.get("display_name") or item.get("displayName") or item.get("name")
             user_id = item.get("user_id") or item.get("participant_id") or item.get("participantId") or item.get("userId")
             text = item.get("text") or item.get("transcript") or item.get("content") or item.get("caption")
             if not name or text is None:
                 continue
+            text = str(text).strip()
+            if not text:
+                continue
+            signature = hashlib.sha256(
+                f"{key}\\0{item_index}\\0{user_id}\\0{name}\\0{text}".encode("utf-8")
+            ).hexdigest()
+            if signature in self._json_processed:
+                continue
+            self._json_processed.add(signature)
             participant = self._participant(str(name))
             if user_id is not None:
                 participant["zoom_user_id"] = str(user_id)
             if str(path) not in participant["files"]:
                 participant["files"].append(str(path))
+            participant["messages"] += 1
+            self.on_caption(participant["local_id"], participant["display_name"], text)
 
     def _consume_file(self, path: Path) -> None:
         if path.suffix.lower() == ".json":
@@ -260,6 +272,7 @@ class ZoomBridge:
                 self._session_dir = None
                 self._participants = {}
                 self._watched_files = {}
+                self._json_processed.clear()
 
             if consented and time.time() - last_scan >= SCAN_SECONDS:
                 last_scan = time.time()
