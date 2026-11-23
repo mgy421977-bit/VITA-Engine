@@ -46,6 +46,28 @@ def test_missing_electricity_does_not_create_fake_ges_feasibility():
     assert "annual_electricity_kwh" in result.feasibility.missing_inputs
 
 
+def test_measured_zero_electricity_is_not_treated_as_missing():
+    company = CompanyProfile(
+        company_id="TEST-004",
+        name="New Facility",
+        facility_type="industrial",
+        annual_emissions_tco2e=0,
+        energy=(
+            EnergyConsumption(
+                source="electricity",
+                quantity=0,
+                unit="kWh",
+                period="2025",
+            ),
+        ),
+    )
+
+    result = EnergyTransitionEngine().assess(company, "2025")
+
+    assert result.baseline.annual_energy_kwh == 0
+    assert "annual_electricity_kwh" not in result.feasibility.missing_inputs
+
+
 def test_to_dict_is_serializable_shape():
     company = CompanyProfile(
         company_id="TEST-003",
