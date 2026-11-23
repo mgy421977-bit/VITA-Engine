@@ -13,7 +13,7 @@ def test_taxonomy_fails_closed_without_activity_criteria():
         do_no_significant_harm=True,
         minimum_social_safeguards=True,
     )
-    assert result.status == "ELIGIBLE_PENDING_CRITERIA"
+    assert result.status == "UNKNOWN"
     assert not result.is_verified_alignment
 
 
