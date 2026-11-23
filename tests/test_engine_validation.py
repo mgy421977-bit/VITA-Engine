@@ -28,6 +28,9 @@ class TestConverterHelpers(unittest.TestCase):
     def test_invalid_units_rejected(self):
         with self.assertRaises(ValueError):
             kw_to_mw(-1)
+        for value in (True, False):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                kw_to_mw(value)
 
 
 class TestSolarEngine(unittest.TestCase):
@@ -73,6 +76,8 @@ class TestSolarEngine(unittest.TestCase):
     def test_rejects_invalid_roof_area(self):
         with self.assertRaises(ValueError):
             SolarEngine().calculate_ges("İzmir", 0, 150)
+        with self.assertRaises(ValueError):
+            SolarEngine().calculate_ges("İzmir", True, 150)
 
 
 class TestGESCalculator(unittest.TestCase):
