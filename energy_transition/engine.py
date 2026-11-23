@@ -39,26 +39,31 @@ class EnergyTransitionEngine:
     ) -> EnergyTransitionAssessment:
         report = self.assessment_service.assess(company, reporting_period)
 
-        annual_kwh = sum(
-            item.quantity
+        electricity_items = tuple(
+            item
             for item in company.energy
             if item.source.lower() in {"electricity", "elektrik"}
             and item.unit.lower() == "kwh"
-        ) or None
+        )
+        # Distinguish an observed zero from absent electricity data.
+        annual_kwh = (
+            sum(item.quantity for item in electricity_items)
+            if electricity_items
+            else None
+        )
 
         scope_2: float | None = 0.0
         scope_2_warnings: list[str] = []
         year = int(reporting_period)
-        for item in company.energy:
-            if item.source.lower() in {"electricity", "elektrik"} and item.unit.lower() == "kwh":
-                try:
-                    scope_2 += self.emission_engine.calculate_scope_2_electricity(
-                        item, year, electricity_connection
-                    )
-                except ValueError as exc:
-                    scope_2 = None
-                    scope_2_warnings.append(str(exc))
-                    break
+        for item in electricity_items:
+            try:
+                scope_2 += self.emission_engine.calculate_scope_2_electricity(
+                    item, year, electricity_connection
+                )
+            except ValueError as exc:
+                scope_2 = None
+                scope_2_warnings.append(str(exc))
+                break
 
         opportunities = self._candidate_opportunities(company, annual_kwh)
         missing_inputs = self._missing_inputs(company, annual_kwh, scope_2)
