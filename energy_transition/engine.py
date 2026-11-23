@@ -52,7 +52,8 @@ class EnergyTransitionEngine:
             else None
         )
 
-        scope_2: float | None = 0.0
+        # Missing electricity activity is unknown, not zero emissions.
+        scope_2: float | None = 0.0 if electricity_items else None
         scope_2_warnings: list[str] = []
         year = int(reporting_period)
         for item in electricity_items:
@@ -136,7 +137,7 @@ class EnergyTransitionEngine:
         missing: list[str] = []
         if annual_kwh is None:
             missing.append("annual_electricity_kwh")
-        if scope_2 is None:
+        if annual_kwh is not None and scope_2 is None:
             missing.append("validated_scope_2_emission_factor")
         if company.annual_emissions_tco2e is None:
             missing.append("annual_emissions_tco2e")
