@@ -104,6 +104,8 @@ class InputSnapshot:
         return expected == self.content_json and actual_hash == self.input_snapshot_hash
 
     def content(self) -> dict[str, Any]:
+        if not self.verify_integrity():
+            raise ValueError("Snapshot bütünlük doğrulaması başarısız; içerik okunamaz.")
         parsed = json.loads(self.content_json, parse_constant=_reject_invalid_json_number)
         if not isinstance(parsed, dict) or not isinstance(parsed.get("content"), dict):
             raise ValueError("Snapshot içeriği geçerli canonical zarf değil.")

@@ -117,7 +117,7 @@ class FoundationTestCase(unittest.TestCase):
             ))
 
     def test_invalid_annual_volume_is_rejected_and_relation_ids_are_distinct(self):
-        for value in (True, float("nan"), float("inf"), -1):
+        for value in (True, "100", [], float("nan"), float("inf"), -1):
             with self.assertRaises(ValueError):
                 CompanyTradeRelation("tenant-a", "company-a", "EU_EXPORTER", annual_volume=value)
         first = CompanyTradeRelation("tenant-a", "company-a", "EU_EXPORTER", annual_volume=1)
@@ -152,11 +152,15 @@ class InputSnapshotTests(unittest.TestCase):
         snapshot = self.make_snapshot()
         object.__setattr__(snapshot, "methodology_version", "method-2")
         self.assertFalse(snapshot.verify_integrity())
+        with self.assertRaises(ValueError):
+            snapshot.content()
 
     def test_snapshot_content_mutation_breaks_integrity(self):
         snapshot = self.make_snapshot()
         object.__setattr__(snapshot, "content_json", '{"value":2}')
         self.assertFalse(snapshot.verify_integrity())
+        with self.assertRaises(ValueError):
+            snapshot.content()
 
     def test_invalid_numeric_json_values_are_rejected(self):
         for value in (float("nan"), float("inf"), -float("inf")):

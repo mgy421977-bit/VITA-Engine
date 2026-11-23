@@ -7,8 +7,8 @@ from catalog.excel_catalog import ExcelCatalogExporter, ExcelCatalogImporter
 def test_product_catalog_brand_and_model_selection():
     root = Path(__file__).resolve().parents[1] / "core" / "database" / "products"
     catalog = ProductCatalog(root)
-    assert "ACS Energy" in catalog.brands("panel")
-    assert catalog.models("panel", "ACS Energy")[0].model == "620W Mono"
+    assert "CW Enerji" in catalog.brands("panel")
+    assert catalog.models("panel", "CW Enerji")[0].model == "M10 108TNB TOPCon"
     assert "Huawei" in catalog.brands("inverter")
 
 

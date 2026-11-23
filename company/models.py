@@ -78,7 +78,9 @@ class CompanyTradeRelation:
     def __post_init__(self) -> None:
         if self.annual_volume is None:
             return
-        if isinstance(self.annual_volume, bool) or not math.isfinite(self.annual_volume) or self.annual_volume < 0:
+        if isinstance(self.annual_volume, bool) or not isinstance(self.annual_volume, (int, float)):
+            raise ValueError("Yıllık ticari hacim sayısal bir değer olmalıdır.")
+        if not math.isfinite(self.annual_volume) or self.annual_volume < 0:
             raise ValueError("Yıllık ticari hacim sonlu, sayısal ve negatif olmayan bir değer olmalıdır.")
 
     @property
