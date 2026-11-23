@@ -5,6 +5,7 @@ They do not replace a formal legal review.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
@@ -27,10 +28,22 @@ class EnergyConsumption:
     note: str = ""
 
     def __post_init__(self) -> None:
-        if self.quantity < 0:
-            raise ValueError("Enerji tüketimi negatif olamaz.")
-        if not self.source.strip() or not self.unit.strip() or not self.period.strip():
+        if (
+            isinstance(self.quantity, bool)
+            or not isinstance(self.quantity, (int, float))
+            or not math.isfinite(float(self.quantity))
+            or self.quantity < 0
+        ):
+            raise ValueError("Enerji tüketimi sonlu ve negatif olmayan bir sayı olmalıdır.")
+        if not all(isinstance(value, str) and value.strip() for value in (self.source, self.unit, self.period)):
             raise ValueError("Enerji kaynağı, birim ve dönem zorunludur.")
+        if self.lower_heating_value_mj_per_unit is not None and (
+            isinstance(self.lower_heating_value_mj_per_unit, bool)
+            or not isinstance(self.lower_heating_value_mj_per_unit, (int, float))
+            or not math.isfinite(float(self.lower_heating_value_mj_per_unit))
+            or self.lower_heating_value_mj_per_unit <= 0
+        ):
+            raise ValueError("Alt ısıl değer sonlu ve pozitif bir sayı olmalıdır.")
 
 
 @dataclass(frozen=True)
@@ -48,11 +61,25 @@ class CompanyProfile:
     def __post_init__(self) -> None:
         if not self.company_id.strip() or not self.name.strip():
             raise ValueError("Firma kimliği ve adı zorunludur.")
-        for value in (self.annual_floor_area_m2, self.installed_power_mw, self.annual_emissions_tco2e, self.emissions_capacity_tco2e):
-            if value is not None and value < 0:
-                raise ValueError("Sayısal firma değerleri negatif olamaz.")
-        if self.active_business_count is not None and self.active_business_count < 0:
-            raise ValueError("İşletme sayısı negatif olamaz.")
+        for field_name, value in (
+            ("annual_floor_area_m2", self.annual_floor_area_m2),
+            ("installed_power_mw", self.installed_power_mw),
+            ("annual_emissions_tco2e", self.annual_emissions_tco2e),
+            ("emissions_capacity_tco2e", self.emissions_capacity_tco2e),
+        ):
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or value < 0
+            ):
+                raise ValueError(f"{field_name} sonlu ve negatif olmayan bir sayı olmalıdır.")
+        if self.active_business_count is not None and (
+            isinstance(self.active_business_count, bool)
+            or not isinstance(self.active_business_count, int)
+            or self.active_business_count < 0
+        ):
+            raise ValueError("İşletme sayısı negatif olmayan bir tam sayı olmalıdır.")
 
 
 @dataclass(frozen=True)
