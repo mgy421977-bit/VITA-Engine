@@ -88,10 +88,12 @@ class RulesEngine:
             )
 
         if value <= 50000:
-            status = "NOT_IN_SCOPE"
+            status = "NEEDS_EXPERT_REVIEW"
             reason = (
                 f"Beyan edilen ihtiyatlı yıllık kapasite {value:.3f} tCO₂e; "
-                "50.000 tCO₂e eşiğinin altında/eşit. Bu yalnızca kapasite ön taramasıdır."
+                "bu değer Kategori A kapasite bandındadır (50.000 tCO₂e veya altı). "
+                "Kategori A, tek başına kapsam dışılık anlamına gelmez. "
+                "Tesisin Yönetmelik Ek-1 faaliyet eşleştirmesi ve diğer kapsam koşulları doğrulanmalıdır."
             )
         elif value <= 500000:
             status = "NEEDS_EXPERT_REVIEW"
