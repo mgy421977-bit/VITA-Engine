@@ -2,23 +2,19 @@
 from __future__ import annotations
 
 from company.models import Company, CompanyModuleNeed, CompanyRole, CompanySector, CompanyTradeRelation, ProfileProgress
-from core.repository.sqlite import SQLiteRepository, TenantIsolationError
+from core.repository.interfaces import CompanyProfileRepository, TenantIsolationError
 from core.tenancy.models import CompanyAccess
 
 
 class CompanyProfileService:
-    def __init__(self, repository: SQLiteRepository) -> None:
+    def __init__(self, repository: CompanyProfileRepository) -> None:
         self.repository = repository
 
     def create_company(self, tenant_id: str, actor_user_id: str, company: Company) -> None:
-        self._require_membership(tenant_id, actor_user_id)
         if company.tenant_id != tenant_id:
             raise TenantIsolationError("Firma başka bir tenant altında oluşturulamaz.")
-        self.repository.save_company(tenant_id, company)
-        self.repository.grant_access(
-            tenant_id,
-            CompanyAccess(tenant_id, company.company_id, actor_user_id, "company_admin", actor_user_id),
-        )
+        access = CompanyAccess(tenant_id, company.company_id, actor_user_id, "company_admin", actor_user_id)
+        self.repository.create_company_with_access(tenant_id, company, access)
 
     def add_role(self, tenant_id: str, actor_user_id: str, role: CompanyRole) -> None:
         self._require_company_admin(tenant_id, actor_user_id, role.company_id)
@@ -47,46 +43,40 @@ class CompanyProfileService:
         company = self.repository.get_company(tenant_id, company_id)
         if company is None:
             raise TenantIsolationError("Firma bu tenant içinde bulunamadı.")
-        roles = self.repository.connection.execute(
-            "SELECT COUNT(*) AS count FROM company_roles WHERE tenant_id=? AND company_id=? AND status='active'",
-            (tenant_id, company_id),
-        ).fetchone()["count"]
-        sectors = self.repository.connection.execute(
-            "SELECT COUNT(*) AS count FROM company_sectors WHERE tenant_id=? AND company_id=?",
-            (tenant_id, company_id),
-        ).fetchone()["count"]
-        trade_relations = self.repository.connection.execute(
-            "SELECT COUNT(*) AS count FROM company_trade_relations WHERE tenant_id=? AND company_id=?",
-            (tenant_id, company_id),
-        ).fetchone()["count"]
+        counts = self.repository.count_profile_items(tenant_id, company_id)
         completed: list[str] = ["legal_name", "country"]
         missing: list[str] = []
         blockers: list[str] = []
-        if roles:
+
+        if counts["roles"]:
             completed.append("roles")
         else:
             missing.append("roles")
-        if sectors:
+            blockers.append("roles")
+        if counts["sectors"]:
             completed.append("sectors")
         else:
             missing.append("sectors")
-        if trade_relations:
+            blockers.append("sectors")
+        if counts["trade_relations"]:
+            completed.append("trade_relations")
+        if counts["ab_trade_relations"]:
             completed.append("ab_trade_relation")
         else:
+            # AB trade context is progressive and recommended, not an identity blocker.
             missing.append("ab_trade_relation")
 
-        identity_missing = [item for item in missing if item in {"roles", "sectors"}]
-        if not identity_missing:
-            stage = "IDENTITY_MINIMUM_COMPLETE"
-        else:
+        identity_ready = not any(item in {"roles", "sectors"} for item in missing)
+        if not identity_ready:
             stage = "PROFILE_CREATED"
-            blockers.extend(identity_missing)
-        if stage == "IDENTITY_MINIMUM_COMPLETE" and "ab_trade_relation" not in missing:
+            next_step = "Faaliyet rolü ve sektör bilgilerini tamamlayın"
+        elif not counts["ab_trade_relations"]:
+            stage = "IDENTITY_MINIMUM_COMPLETE"
+            next_step = "AB ticari ilişkisi varsa ekleyin; yoksa tesis profilini oluşturun"
+        else:
             stage = "TRADE_CONTEXT_COMPLETE"
-        if stage == "IDENTITY_MINIMUM_COMPLETE":
-            blockers.extend(missing)
-        if stage == "TRADE_CONTEXT_COMPLETE":
-            blockers.extend(["facilities", "products", "activity_data"])
+            next_step = "Tesis ve üretim bağlamını ekleyin"
+
         return ProfileProgress(
             tenant_id=tenant_id,
             company_id=company_id,
@@ -94,17 +84,12 @@ class CompanyProfileService:
             completed_fields=tuple(completed),
             missing_fields=tuple(missing),
             blocking_items=tuple(dict.fromkeys(blockers)),
-            next_recommended_step=("AB ticari ilişkisini ekleyin" if "ab_trade_relation" in missing
-                                  else "Tesis ve ürün bağlamını ekleyin"),
+            next_recommended_step=next_step,
         )
 
-    def _require_membership(self, tenant_id: str, user_id: str) -> None:
-        membership = self.repository.get_membership(tenant_id, user_id)
-        if membership is None or not membership.active:
-            raise TenantIsolationError("Kullanıcının tenant üyeliği yok veya pasif.")
-
     def _require_company_access(self, tenant_id: str, user_id: str, company_id: str) -> CompanyAccess:
-        self._require_membership(tenant_id, user_id)
+        if self.repository.get_membership(tenant_id, user_id) is None:
+            raise TenantIsolationError("Kullanıcının tenant üyeliği yok, pasif veya tenant askıya alınmış.")
         access = self.repository.get_access(tenant_id, company_id, user_id)
         if access is None or not access.active:
             raise TenantIsolationError("Kullanıcının firmaya erişimi yok veya pasif.")

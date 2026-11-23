@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Literal
+from uuid import uuid4
 
 ProfileStage = Literal[
     "PROFILE_CREATED",
@@ -13,6 +15,8 @@ ProfileStage = Literal[
     "PRODUCT_CONTEXT_COMPLETE",
     "CALCULATION_READY",
 ]
+
+AB_TRADE_RELATION_TYPES = frozenset({"EU_EXPORTER", "EU_IMPORTER", "EU_CUSTOMER", "EU_SUPPLIER"})
 
 
 @dataclass(frozen=True)
@@ -69,10 +73,17 @@ class CompanyTradeRelation:
     currency: str | None = None
     reporting_period: str | None = None
     verification_status: str = "unknown"
+    relation_id: str = field(default_factory=lambda: f"trade-{uuid4().hex}")
 
     def __post_init__(self) -> None:
-        if self.annual_volume is not None and self.annual_volume < 0:
-            raise ValueError("Yıllık ticari hacim negatif olamaz.")
+        if self.annual_volume is None:
+            return
+        if isinstance(self.annual_volume, bool) or not math.isfinite(self.annual_volume) or self.annual_volume < 0:
+            raise ValueError("Yıllık ticari hacim sonlu, sayısal ve negatif olmayan bir değer olmalıdır.")
+
+    @property
+    def is_ab_trade(self) -> bool:
+        return self.relation_type in AB_TRADE_RELATION_TYPES
 
 
 @dataclass(frozen=True)

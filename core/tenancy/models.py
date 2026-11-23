@@ -1,8 +1,4 @@
-"""Tenant-bound identity and company access domain models.
-
-Tenant is the hard data-security boundary. CompanyAccess is explicit even when
-users have a tenant membership, so consulting access remains least-privilege.
-"""
+"""Tenant-bound identity and company access domain models."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -65,11 +61,7 @@ class CompanyAccess:
 
 @dataclass(frozen=True)
 class AccessScope:
-    """Explicit scope for future facility-level restrictions.
-
-    The first slice stores company-wide access. Facility restrictions are kept
-    nullable so the model can become narrower without breaking the contract.
-    """
+    """Explicit scope for future facility-level restrictions."""
 
     company_id: str
     facility_ids: tuple[str, ...] = ()
