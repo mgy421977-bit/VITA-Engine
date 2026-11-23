@@ -44,6 +44,7 @@ class CompanyProfileService:
         if company is None:
             raise TenantIsolationError("Firma bu tenant içinde bulunamadı.")
         counts = self.repository.count_profile_items(tenant_id, company_id)
+        production_counts = self.repository.count_production_context(tenant_id, company_id)
         completed: list[str] = ["legal_name", "country"]
         missing: list[str] = []
         blockers: list[str] = []
@@ -66,6 +67,19 @@ class CompanyProfileService:
             # AB trade context is progressive and recommended, not an identity blocker.
             missing.append("ab_trade_relation")
 
+        production_fields = {
+            "facilities": "tesis",
+            "production_lines": "üretim hattı",
+            "products": "ürün",
+            "production_routes": "üretim rotası",
+            "reporting_periods": "raporlama dönemi",
+        }
+        for field, label in production_fields.items():
+            if production_counts[field]:
+                completed.append(field)
+            else:
+                missing.append(field)
+
         identity_ready = not any(item in {"roles", "sectors"} for item in missing)
         if not identity_ready:
             stage = "PROFILE_CREATED"
@@ -76,6 +90,9 @@ class CompanyProfileService:
         else:
             stage = "TRADE_CONTEXT_COMPLETE"
             next_step = "Tesis ve üretim bağlamını ekleyin"
+            missing_production = [production_fields[field] for field in production_fields if not production_counts[field]]
+            if missing_production:
+                next_step += ": " + ", ".join(missing_production)
 
         return ProfileProgress(
             tenant_id=tenant_id,

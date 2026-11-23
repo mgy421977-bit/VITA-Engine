@@ -7,6 +7,7 @@ from core.tenancy.models import CompanyAccess, Tenant, TenantMembership, User
 from company.models import Company
 from facility.models import Facility
 from production.models import ProductionLine, Product, Process, ProductionRoute, ProductionRouteStep, ReportingPeriod, ProductionRecord
+from production.service import ProductionService
 
 class FacilityProductionTest(unittest.TestCase):
     def setUp(self):
@@ -30,5 +31,28 @@ class FacilityProductionTest(unittest.TestCase):
         with self.assertRaises(Exception): self.r.save_route('t',ProductionRoute('t','c','other','l','r','R','R'))
     def test_tenant_boundary(self):
         with self.assertRaises(TenantIsolationError): self.r.save_facility('other',Facility('t','c','f','F','TR'))
+
+    def _context(self):
+        self.r.save_facility('t',Facility('t','c','f','F','TR'))
+        self.r.save_production_line('t',ProductionLine('t','c','f','l','L','L','steel'))
+        self.r.save_product('t',Product('t','c','p','P','P','steel','t'))
+        self.r.save_route('t',ProductionRoute('t','c','f','l','r','R','R'))
+        self.r.save_reporting_period('t',ReportingPeriod('t','c','rp','2025','2025-01-01','2025-12-31'))
+
+    def test_service_accepts_period_boundaries_and_rejects_outside_dates(self):
+        self._context(); service=ProductionService(self.r)
+        service.add_record('t','u',ProductionRecord('t','c','f','l','p','r','rp','ok',1,'t','2025-01-01','2025-12-31'))
+        with self.assertRaises(ValueError): service.add_record('t','u',ProductionRecord('t','c','f','l','p','r','rp','bad',1,'t','2024-12-31'))
+
+    def test_repository_rejects_overlapping_period_atomically(self):
+        self.r.save_reporting_period('t',ReportingPeriod('t','c','a','A','2025-01-01','2025-06-30'))
+        with self.assertRaises(ValueError): self.r.save_reporting_period('t',ReportingPeriod('t','c','b','B','2025-06-30','2025-12-31'))
+        self.assertIsNone(self.r.get_reporting_period('t','c','b'))
+
+    def test_direct_repository_composite_route_fk_rejects_wrong_line(self):
+        self.r.save_facility('t',Facility('t','c','f1','F1','TR')); self.r.save_facility('t',Facility('t','c','f2','F2','TR'))
+        self.r.save_production_line('t',ProductionLine('t','c','f1','l1','L1','L1','steel')); self.r.save_production_line('t',ProductionLine('t','c','f2','l2','L2','L2','steel'))
+        self.r.save_product('t',Product('t','c','p','P','P','steel','t')); self.r.save_route('t',ProductionRoute('t','c','f1','l1','r','R','R')); self.r.save_reporting_period('t',ReportingPeriod('t','c','rp','P','2025-01-01','2025-12-31'))
+        with self.assertRaises(Exception): self.r.save_production_record('t',ProductionRecord('t','c','f2','l2','p','r','rp','x',1,'t'))
 
 if __name__ == '__main__': unittest.main()
