@@ -16,7 +16,8 @@ class RegulatoryTest(unittest.TestCase):
   item=ImportTransaction(txid,importer,year,cn,mass,unit,decision,sector,rep,assessment)
   self.repo.add_import('t',item); return item
  def rule(self,rule_id,cn,level,typ,**kwargs):
-  return CNScopeRule(tenant_id='t',scope_rule_id=rule_id,regulation_id='EU-2023/956',regulation_version=kwargs.pop('version',REGULATION),sector=kwargs.pop('sector','other'),cn_code=cn,code_level=level,description=kwargs.pop('description','test rule'),rule_type=typ,description_condition=kwargs.pop('condition',None),greenhouse_gases=('CO2',),effective_from=kwargs.pop('from_date','2026-01-01'),effective_to=kwargs.pop('to_date',None),source_title='test',source_url='https://example.test',source_article_or_annex='test',publication_date='2023-05-16',retrieved_at='2026-11-23',threshold_exempt=kwargs.pop('threshold_exempt',False))
+  exempt=kwargs.pop('threshold_exempt',False)
+  return CNScopeRule(tenant_id='t',scope_rule_id=rule_id,regulation_id='EU-2023/956',regulation_version=kwargs.pop('version',REGULATION),sector=kwargs.pop('sector','other'),cn_code=cn,code_level=level,description=kwargs.pop('description','test rule'),rule_type=typ,description_condition=kwargs.pop('condition',None),greenhouse_gases=('CO2',),effective_from=kwargs.pop('from_date','2026-01-01'),effective_to=kwargs.pop('to_date',None),source_title='Regulation (EU) 2023/956, Annex I',source_url=OFFICIAL_REGULATION_SOURCE if exempt else 'https://example.test',source_article_or_annex='Annex I' if exempt else 'test',publication_date='2023-05-16',retrieved_at='2026-11-23',threshold_exempt=exempt)
  def test_partial_72_and_7202_are_ambiguous(self):
   self.assertEqual(self.assessment('72').decision,ScopeDecision.AMBIGUOUS)
   self.assertEqual(self.assessment('7202').decision,ScopeDecision.AMBIGUOUS)
@@ -120,12 +121,31 @@ class RegulatoryTest(unittest.TestCase):
   self.add_import('steel','i','7301',50.001,sector='electricity')
   self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.ABOVE_THRESHOLD)
  def test_verified_electricity_and_hydrogen_rules_exempt_threshold(self):
-  self.repo.add_scope_rule(self.rule('ELEC-27010000','27010000',8,RuleType.INCLUDE,sector='electricity',threshold_exempt=True))
-  self.repo.add_scope_rule(self.rule('HYD-28041000','28041000',8,RuleType.INCLUDE,sector='hydrogen',threshold_exempt=True))
+  with self.assertRaises(ValueError): self.rule('WRONG-27010000','27010000',8,RuleType.INCLUDE,sector='electricity',threshold_exempt=True)
   self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
-  self.add_import('e','i','27010000',100,sector='iron_and_steel')
+  self.add_import('e','i','27160000',100,sector='iron_and_steel')
   self.add_import('h','i','28041000',100,sector='iron_and_steel')
-  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
+  result=self.imp.assess('t','i',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.BELOW_THRESHOLD)
+  self.assertTrue(result.obligation_continues); self.assertEqual(result.threshold_exempt_mass,200)
+ def test_only_electricity_or_hydrogen_keeps_obligation_active(self):
+  for code in ('27160000','28041000'):
+   repo=InMemoryRegulatoryRepository(); [repo.add_scope_rule(x) for x in iron_steel_rules('t')]
+   scope=CNProductScopeService(repo); imp=EUImporterObligationService(repo)
+   repo.save_importer('t',ImporterIdentity('only','Only importer','DE'))
+   assessment=scope.assess('t',code,'2026-01-01',REGULATION)
+   repo.add_import('t',ImportTransaction('only-tx','only',2026,code,1,'t',assessment.decision,'user-label',None,assessment))
+   result=imp.assess('t','only',2026,REGULATION)
+   self.assertEqual(result.decision,ObligationDecision.BELOW_THRESHOLD)
+   self.assertTrue(result.obligation_continues)
+   self.assertIn('yükümlülüğü devam eder',result.reason)
+ def test_exempt_and_subthreshold_steel_do_not_hide_continuing_obligation(self):
+  self.repo.save_importer('t',ImporterIdentity('mixed','Mixed importer','DE'))
+  self.add_import('energy','mixed','27160000',100)
+  self.add_import('steel','mixed','7301',10)
+  result=self.imp.assess('t','mixed',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.BELOW_THRESHOLD)
+  self.assertTrue(result.obligation_continues); self.assertEqual(result.cumulative_mass,10)
  def test_descendant_effective_dates_are_applied(self):
   self.repo.add_scope_rule(self.rule('BASE-99','99',2,RuleType.INCLUDE))
   self.repo.add_scope_rule(self.rule('FUTURE-9900','9900',4,RuleType.EXCLUDE,from_date='2027-01-01'))

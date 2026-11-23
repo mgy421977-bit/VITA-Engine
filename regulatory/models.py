@@ -10,6 +10,9 @@ class RuleType(str, Enum): INCLUDE='INCLUDE'; EXCLUDE='EXCLUDE'; EX_ENTRY='EX_EN
 class ImporterRole(str, Enum): IMPORTER='IMPORTER'
 class ObligationDecision(str, Enum): ABOVE_THRESHOLD='ABOVE_THRESHOLD'; BELOW_THRESHOLD='BELOW_THRESHOLD'; INSUFFICIENT_DATA='INSUFFICIENT_DATA'
 
+OFFICIAL_REGULATION_SOURCE='https://eur-lex.europa.eu/eli/reg/2023/956/2025-10-20/eng'
+THRESHOLD_EXEMPT_CN={'27160000':'electricity','28041000':'hydrogen'}
+
 _CN_RE = re.compile(r'^(\d{2})(?:([ .\-/])(\d{2})(?:\2(\d{2})(?:\2(\d{2}))?)?)?$')
 
 def normalize_cn_code(value: str|None) -> str:
@@ -39,6 +42,7 @@ class CNScopeRule:
     def __post_init__(self):
         if not isinstance(self.rule_type,RuleType): raise ValueError('rule_type geçersiz.')
         if not isinstance(self.threshold_exempt,bool): raise ValueError('threshold_exempt boolean olmalıdır.')
+        if self.threshold_exempt and (self.cn_code not in THRESHOLD_EXEMPT_CN or self.sector != THRESHOLD_EXEMPT_CN[self.cn_code] or self.source_url != OFFICIAL_REGULATION_SOURCE or 'Annex I' not in self.source_article_or_annex): raise ValueError('Threshold exemption yalnızca yetkili elektrik/hidrojen CN kuralları için geçerlidir.')
         if len(self.cn_code)!=self.code_level or self.code_level not in (2,4,6,8) or not self.cn_code.isdigit(): raise ValueError('CN kural kodu 2/4/6/8 haneli olmalıdır.')
         _iso(self.effective_from,'effective_from'); _iso(self.publication_date,'publication_date'); _iso(self.retrieved_at,'retrieved_at')
         if self.effective_to: _iso(self.effective_to,'effective_to')
@@ -93,4 +97,4 @@ class ImportTransaction:
 @dataclass(frozen=True)
 class ImporterObligationAssessment:
     decision: ObligationDecision; importer_id: str; calendar_year: int; cumulative_mass: float|None; threshold_tonnes: float=50.0
-    missing_information: tuple[str,...]=(); reason: str=''; regulation_version: str=''
+    missing_information: tuple[str,...]=(); reason: str=''; regulation_version: str=''; threshold_exempt_mass: float=0.0; obligation_continues: bool=False

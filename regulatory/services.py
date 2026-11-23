@@ -99,6 +99,9 @@ class EUImporterObligationService:
         if uncertain: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=tuple(f'uncertain_scope:{x}' for x in uncertain),regulation_version=regulation_version,reason='Bazı ithalatların CN kapsamı kesin değil.')
         try: masses=[(x,self._tonnes(x)) for x in items]
         except ValueError as exc: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=('mass_unit',),regulation_version=regulation_version,reason=str(exc))
+        exempt_mass=sum(m for x,m in masses if x.scope_decision==ScopeDecision.COVERED and x.scope_assessment.threshold_exempt)
         total=sum(m for x,m in masses if x.scope_decision==ScopeDecision.COVERED and not x.scope_assessment.threshold_exempt)
         decision=ObligationDecision.ABOVE_THRESHOLD if total>self.THRESHOLD_TONNES else ObligationDecision.BELOW_THRESHOLD
-        return ImporterObligationAssessment(decision,importer_id,calendar_year,total,reason='Kümülatif doğrulanmış kapsam kararları ton cinsinden 50 ton eşiğiyle karşılaştırıldı.',regulation_version=regulation_version)
+        reason='Kümülatif doğrulanmış kapsam kararları ton cinsinden 50 ton eşiğiyle karşılaştırıldı.'
+        if exempt_mass: reason += ' Elektrik/hidrojen ithalatı eşik dışında olsa da CBAM yükümlülüğü devam eder.'
+        return ImporterObligationAssessment(decision,importer_id,calendar_year,total,reason=reason,regulation_version=regulation_version,threshold_exempt_mass=exempt_mass,obligation_continues=bool(exempt_mass))
