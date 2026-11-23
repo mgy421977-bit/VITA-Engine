@@ -48,6 +48,13 @@ class TestGESCalculator(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "annual_savings_try"):
             calculate_ges(100, capex_try=2_000_000, annual_savings_try=0)
 
+    def test_boolean_values_are_not_numeric_capacity_or_yield(self):
+        for value in (True, False):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                calculate_ges(value)
+            with self.subTest(yield_value=value), self.assertRaises(ValueError):
+                calculate_ges(100, specific_yield_kwh_per_kwp_year=value)
+
     def test_location_must_not_be_blank(self):
         with self.assertRaisesRegex(ValueError, "location"):
             calculate_ges(100, location="  ")
