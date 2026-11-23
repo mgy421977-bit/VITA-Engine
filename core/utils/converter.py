@@ -5,6 +5,8 @@ import math
 
 
 def _finite_number(name: str, value: float, *, allow_zero: bool = True) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a finite number")
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:
