@@ -42,6 +42,10 @@ class LocalBrain:
     def _status(self, text):
         self.status_cb(text)
 
+    def enroll_speaker(self, name, audio):
+        """Persist only the local speaker embedding, never the audio sample."""
+        return self.speakers.enroll(name, audio)
+
     def _load_memory(self):
         try:
             if MEMORY_FILE.exists():
@@ -189,6 +193,7 @@ class TranslatorApp:
         self.speaker = tk.StringVar()
         self.person_name = tk.StringVar()
         self.threshold = tk.DoubleVar(value=0.70)
+        self.brain.speakers.threshold = self.threshold.get()
         self._build_ui()
         self._refresh_speakers()
         self._refresh_profiles()
@@ -251,9 +256,15 @@ class TranslatorApp:
         self.profile_label = ttk.Label(people, text="Henüz kayıt yok")
         self.profile_label.grid(row=1, column=1, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Label(people, text="Eşik").grid(row=2, column=0, sticky="w", pady=(8, 0))
-        ttk.Scale(people, from_=0.55, to=0.90, variable=self.threshold, orient="horizontal", length=220).grid(
-            row=2, column=1, sticky="w", pady=(8, 0)
-        )
+        ttk.Scale(
+            people,
+            from_=0.55,
+            to=0.90,
+            variable=self.threshold,
+            orient="horizontal",
+            length=220,
+            command=self._set_speaker_threshold,
+        ).grid(row=2, column=1, sticky="w", pady=(8, 0))
         ttk.Label(people, text="0,70 = dengeli eşik").grid(row=2, column=2, columnspan=2, sticky="w", pady=(8, 0))
 
         buttons = ttk.Frame(outer)
@@ -283,6 +294,9 @@ class TranslatorApp:
             ),
             wraplength=980,
         ).pack(anchor="w", pady=(10, 0))
+
+    def _set_speaker_threshold(self, value):
+        self.brain.speakers.threshold = float(value)
 
     def _request_zoom_consent(self, message):
         done = threading.Event()
