@@ -15,6 +15,8 @@ class RegulatoryTest(unittest.TestCase):
   decision=decision or assessment.decision
   item=ImportTransaction(txid,importer,year,cn,mass,unit,decision,sector,rep,assessment)
   self.repo.add_import('t',item); return item
+ def rule(self,rule_id,cn,level,typ,**kwargs):
+  return CNScopeRule(tenant_id='t',scope_rule_id=rule_id,regulation_id='EU-2023/956',regulation_version=kwargs.pop('version',REGULATION),sector=kwargs.pop('sector','other'),cn_code=cn,code_level=level,description=kwargs.pop('description','test rule'),rule_type=typ,description_condition=kwargs.pop('condition',None),greenhouse_gases=('CO2',),effective_from=kwargs.pop('from_date','2026-01-01'),effective_to=kwargs.pop('to_date',None),source_title='test',source_url='https://example.test',source_article_or_annex='test',publication_date='2023-05-16',retrieved_at='2026-11-23',threshold_exempt=kwargs.pop('threshold_exempt',False))
  def test_partial_72_and_7202_are_ambiguous(self):
   self.assertEqual(self.assessment('72').decision,ScopeDecision.AMBIGUOUS)
   self.assertEqual(self.assessment('7202').decision,ScopeDecision.AMBIGUOUS)
@@ -113,5 +115,33 @@ class RegulatoryTest(unittest.TestCase):
   self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.ABOVE_THRESHOLD)
  def test_invalid_mass_rejected(self):
   with self.assertRaises(ValueError): ImportTransaction('x','i',2026,'7301',-1,'t',ScopeDecision.COVERED,'iron_and_steel')
+ def test_user_electricity_label_cannot_exempt_steel_cn(self):
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  self.add_import('steel','i','7301',50.001,sector='electricity')
+  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.ABOVE_THRESHOLD)
+ def test_verified_electricity_and_hydrogen_rules_exempt_threshold(self):
+  self.repo.add_scope_rule(self.rule('ELEC-27010000','27010000',8,RuleType.INCLUDE,sector='electricity',threshold_exempt=True))
+  self.repo.add_scope_rule(self.rule('HYD-28041000','28041000',8,RuleType.INCLUDE,sector='hydrogen',threshold_exempt=True))
+  self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
+  self.add_import('e','i','27010000',100,sector='iron_and_steel')
+  self.add_import('h','i','28041000',100,sector='iron_and_steel')
+  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
+ def test_descendant_effective_dates_are_applied(self):
+  self.repo.add_scope_rule(self.rule('BASE-99','99',2,RuleType.INCLUDE))
+  self.repo.add_scope_rule(self.rule('FUTURE-9900','9900',4,RuleType.EXCLUDE,from_date='2027-01-01'))
+  self.repo.add_scope_rule(self.rule('EXPIRED-98','9800',4,RuleType.EXCLUDE,from_date='2020-01-01',to_date='2025-12-31'))
+  self.repo.add_scope_rule(self.rule('BASE-98','98',2,RuleType.INCLUDE,from_date='2020-01-01'))
+  self.assertEqual(self.assessment('99','2026-01-01').decision,ScopeDecision.COVERED)
+  self.assertEqual(self.assessment('99','2027-01-01').decision,ScopeDecision.AMBIGUOUS)
+  self.assertEqual(self.assessment('98','2026-01-01').decision,ScopeDecision.COVERED)
+ def test_product_description_is_provenance_and_revalidated(self):
+  self.repo.add_scope_rule(self.rule('DESC-8800','8800',4,RuleType.INCLUDE,condition='required'))
+  missing=self.assessment('8800')
+  self.assertEqual(missing.decision,ScopeDecision.AMBIGUOUS)
+  accepted=self.scope.assess('t','8800','2026-01-01',REGULATION,'required product attribute')
+  self.assertEqual(accepted.decision,ScopeDecision.COVERED)
+  self.assertEqual(accepted.product_description,'required product attribute')
+  tampered=ScopeAssessment('t','8800','2026-01-01',REGULATION,ScopeDecision.COVERED,accepted.matched_rule_ids,product_description=None)
+  with self.assertRaises(ValueError): self.repo.save_scope_assessment(tampered)
 
 if __name__=='__main__': unittest.main()

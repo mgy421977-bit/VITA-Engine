@@ -35,9 +35,10 @@ class CNScopeRule:
     tenant_id: str; scope_rule_id: str; regulation_id: str; regulation_version: str; sector: str; cn_code: str; code_level: int
     description: str; rule_type: RuleType; description_condition: str|None; greenhouse_gases: tuple[str,...]
     effective_from: str; effective_to: str|None; source_title: str; source_url: str; source_article_or_annex: str
-    publication_date: str; retrieved_at: str; record_status: str='active'; match_prefix: str|None=None
+    publication_date: str; retrieved_at: str; record_status: str='active'; match_prefix: str|None=None; threshold_exempt: bool=False
     def __post_init__(self):
         if not isinstance(self.rule_type,RuleType): raise ValueError('rule_type geçersiz.')
+        if not isinstance(self.threshold_exempt,bool): raise ValueError('threshold_exempt boolean olmalıdır.')
         if len(self.cn_code)!=self.code_level or self.code_level not in (2,4,6,8) or not self.cn_code.isdigit(): raise ValueError('CN kural kodu 2/4/6/8 haneli olmalıdır.')
         _iso(self.effective_from,'effective_from'); _iso(self.publication_date,'publication_date'); _iso(self.retrieved_at,'retrieved_at')
         if self.effective_to: _iso(self.effective_to,'effective_to')
@@ -60,9 +61,11 @@ class CustomsRepresentative:
 @dataclass(frozen=True)
 class ScopeAssessment:
     tenant_id: str; cn_code: str; evaluation_date: str; regulation_version: str; decision: ScopeDecision
-    matched_rule_ids: tuple[str,...]=(); missing_information: tuple[str,...]=(); reason: str=''; assessment_id: str=''; assessment_fingerprint: str=''
+    matched_rule_ids: tuple[str,...]=(); missing_information: tuple[str,...]=(); reason: str=''; assessment_id: str=''; assessment_fingerprint: str=''; product_description: str|None=None; threshold_exempt: bool=False
     def __post_init__(self):
         if not isinstance(self.decision,ScopeDecision): raise ValueError('Scope kararı geçersiz.')
+        if self.product_description is not None and (not isinstance(self.product_description,str) or not self.product_description.strip()): raise ValueError('product_description geçersiz.')
+        if not isinstance(self.threshold_exempt,bool): raise ValueError('threshold_exempt boolean olmalıdır.')
         _iso(self.evaluation_date,'evaluation_date')
         if self.decision is ScopeDecision.INSUFFICIENT_CODE and self.cn_code == '': normalized=''
         else: normalized=normalize_cn_code(self.cn_code)
@@ -71,10 +74,10 @@ class ScopeAssessment:
         if self.assessment_id != self.identity(): raise ValueError('Scope assessment kimliği geçersiz.')
         if not self.assessment_fingerprint: object.__setattr__(self,'assessment_fingerprint',self.fingerprint())
     def identity(self) -> str:
-        raw='|'.join((self.tenant_id,self.cn_code,self.evaluation_date,self.regulation_version))
+        raw='|'.join((self.tenant_id,self.cn_code,self.evaluation_date,self.regulation_version,self.product_description or ''))
         return hashlib.sha256(raw.encode()).hexdigest()
     def fingerprint(self) -> str:
-        raw='|'.join((self.tenant_id,self.cn_code,self.evaluation_date,self.regulation_version,self.decision.value,','.join(self.matched_rule_ids)))
+        raw='|'.join((self.tenant_id,self.cn_code,self.evaluation_date,self.regulation_version,self.decision.value,','.join(self.matched_rule_ids),self.product_description or '',str(self.threshold_exempt)))
         return hashlib.sha256(raw.encode()).hexdigest()
 
 @dataclass(frozen=True)

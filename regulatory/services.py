@@ -6,18 +6,20 @@ from regulatory.models import *
 class RegulatoryIsolationError(PermissionError): pass
 
 def _calculate_scope(rules, normalized, evaluation_date, product_description=None):
-    candidates=[r for r in rules if normalized.startswith(r.match_prefix or r.cn_code) and r.effective_from<=evaluation_date and (not r.effective_to or evaluation_date<=r.effective_to)]
-    if not candidates: return ScopeDecision.NOT_LISTED,(), 'Katalogda geçerli kural yok; katalog eksikliği nedeniyle kesin dışlama yapılmadı.'
+    active=[r for r in rules if r.effective_from<=evaluation_date and (not r.effective_to or evaluation_date<=r.effective_to)]
+    candidates=[r for r in active if normalized.startswith(r.match_prefix or r.cn_code)]
+    if not candidates: return ScopeDecision.NOT_LISTED,(), 'Katalogda geçerli kural yok; katalog eksikliği nedeniyle kesin dışlama yapılmadı.',False
     best_level=max(r.code_level for r in candidates); same=[r for r in candidates if r.code_level==best_level]
-    if len({r.rule_type for r in same})>1: return ScopeDecision.AMBIGUOUS,tuple(r.scope_rule_id for r in same),'Çakışan geçerli kurallar.'
+    if len({r.rule_type for r in same})>1: return ScopeDecision.AMBIGUOUS,tuple(r.scope_rule_id for r in same),'Çakışan geçerli kurallar.',False
     best=same[0]; ids=[r.scope_rule_id for r in same]
-    descendants=[r for r in rules if (r.match_prefix or r.cn_code).startswith(normalized) and (r.match_prefix or r.cn_code)!=normalized]
+    descendants=[r for r in active if (r.match_prefix or r.cn_code).startswith(normalized) and (r.match_prefix or r.cn_code)!=normalized]
     conflicting=[r for r in descendants if r.rule_type != best.rule_type]
     if len(normalized)<8 and conflicting:
         ids.extend(r.scope_rule_id for r in conflicting)
-        return ScopeDecision.AMBIGUOUS,tuple(ids),'Kısmi CN kodunun altında farklı hukuki kapsam kuralları bulunuyor.'
-    if best.description_condition and not product_description: return ScopeDecision.AMBIGUOUS,tuple(ids),'Ürün açıklaması kararı etkiliyor.'
-    return (ScopeDecision.COVERED if best.rule_type in (RuleType.INCLUDE,RuleType.EX_ENTRY) else ScopeDecision.EXCLUDED),tuple(ids),best.description
+        return ScopeDecision.AMBIGUOUS,tuple(ids),'Kısmi CN kodunun altında farklı hukuki kapsam kuralları bulunuyor.',False
+    if best.description_condition and not product_description: return ScopeDecision.AMBIGUOUS,tuple(ids),'Ürün açıklaması kararı etkiliyor.',False
+    decision=ScopeDecision.COVERED if best.rule_type in (RuleType.INCLUDE,RuleType.EX_ENTRY) else ScopeDecision.EXCLUDED
+    return decision,tuple(ids),best.description,(decision is ScopeDecision.COVERED and best.threshold_exempt)
 
 class RegulatoryRepository:
     def add_scope_rule(self, rule: CNScopeRule) -> None: raise NotImplementedError
@@ -44,8 +46,8 @@ class InMemoryRegulatoryRepository(RegulatoryRepository):
         if assessment.assessment_id != assessment.identity(): raise ValueError('Scope assessment değiştirilemez veya geçersiz.')
         if assessment.fingerprint() != assessment.assessment_fingerprint: raise ValueError('Scope assessment fingerprint doğrulaması başarısız.')
         if assessment.decision is not ScopeDecision.INSUFFICIENT_CODE:
-            decision,rule_ids,_=_calculate_scope(self.list_scope_rules(assessment.tenant_id,assessment.regulation_version),assessment.cn_code,assessment.evaluation_date)
-            if decision != assessment.decision or rule_ids != assessment.matched_rule_ids: raise ValueError('Scope assessment aktif katalogdan türemiyor.')
+            decision,rule_ids,_,threshold_exempt=_calculate_scope(self.list_scope_rules(assessment.tenant_id,assessment.regulation_version),assessment.cn_code,assessment.evaluation_date,assessment.product_description)
+            if decision != assessment.decision or rule_ids != assessment.matched_rule_ids or threshold_exempt != assessment.threshold_exempt: raise ValueError('Scope assessment aktif katalogdan türemiyor.')
         key=(assessment.tenant_id,assessment.assessment_id); existing=self.assessments.get(key)
         if existing is not None and existing != assessment: raise ValueError('Scope assessment geçmişi değiştirilemez.')
         self.assessments[key]=assessment; self.ruleset_locks.add((assessment.tenant_id,assessment.regulation_version))
@@ -66,8 +68,7 @@ class InMemoryRegulatoryRepository(RegulatoryRepository):
         if assessment.cn_code != normalize_cn_code(item.cn_code) or assessment.decision != item.scope_decision: raise ValueError('Transaction ve scope assessment uyuşmuyor.')
         if assessment.evaluation_date[:4] != str(item.calendar_year): raise ValueError('Transaction yılı ve scope değerlendirme tarihi uyuşmuyor.')
         self.imports.setdefault(tenant_id,[]).append(item)
-    def list_imports(self, tenant_id, importer_id, year, regulation_version=None):
-        return [x for x in self.imports.get(tenant_id,[]) if x.importer_id==importer_id and x.calendar_year==year]
+    def list_imports(self, tenant_id, importer_id, year, regulation_version=None): return [x for x in self.imports.get(tenant_id,[]) if x.importer_id==importer_id and x.calendar_year==year]
 
 class CNProductScopeService:
     def __init__(self, repository): self.repository=repository
@@ -77,8 +78,8 @@ class CNProductScopeService:
             if not isinstance(evaluation_date,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',evaluation_date): raise ValueError('evaluation_date YYYY-MM-DD biçiminde olmalıdır.')
             date.fromisoformat(evaluation_date)
         except (TypeError,ValueError) as exc: return ScopeAssessment(tenant_id,'','2000-01-01',regulation_version,ScopeDecision.INSUFFICIENT_CODE,reason=str(exc))
-        decision,ids,reason=_calculate_scope(self.repository.list_scope_rules(tenant_id,regulation_version),normalized,evaluation_date,product_description)
-        result=ScopeAssessment(tenant_id,normalized,evaluation_date,regulation_version,decision,ids,reason=reason); self.repository.save_scope_assessment(result); return result
+        decision,ids,reason,threshold_exempt=_calculate_scope(self.repository.list_scope_rules(tenant_id,regulation_version),normalized,evaluation_date,product_description)
+        result=ScopeAssessment(tenant_id,normalized,evaluation_date,regulation_version,decision,ids,reason=reason,product_description=product_description,threshold_exempt=threshold_exempt); self.repository.save_scope_assessment(result); return result
 
 class EUImporterObligationService:
     THRESHOLD_TONNES=50.0
@@ -98,6 +99,6 @@ class EUImporterObligationService:
         if uncertain: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=tuple(f'uncertain_scope:{x}' for x in uncertain),regulation_version=regulation_version,reason='Bazı ithalatların CN kapsamı kesin değil.')
         try: masses=[(x,self._tonnes(x)) for x in items]
         except ValueError as exc: return ImporterObligationAssessment(ObligationDecision.INSUFFICIENT_DATA,importer_id,calendar_year,None,missing_information=('mass_unit',),regulation_version=regulation_version,reason=str(exc))
-        total=sum(m for x,m in masses if x.scope_decision==ScopeDecision.COVERED and x.sector.lower() not in ('electricity','hydrogen'))
+        total=sum(m for x,m in masses if x.scope_decision==ScopeDecision.COVERED and not x.scope_assessment.threshold_exempt)
         decision=ObligationDecision.ABOVE_THRESHOLD if total>self.THRESHOLD_TONNES else ObligationDecision.BELOW_THRESHOLD
         return ImporterObligationAssessment(decision,importer_id,calendar_year,total,reason='Kümülatif doğrulanmış kapsam kararları ton cinsinden 50 ton eşiğiyle karşılaştırıldı.',regulation_version=regulation_version)
