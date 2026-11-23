@@ -28,7 +28,10 @@ class Trace:
     events: list[dict[str, Any]] = field(default_factory=list)
 
     def record(self, stage: str, event: str, **data: Any) -> None:
-        self.stages.append(stage)
+        # stages tracks transitions; multiple events within the same stage
+        # remain visible in events without duplicating the stage transition.
+        if not self.stages or self.stages[-1] != stage:
+            self.stages.append(stage)
         self.events.append({"case_id": self.case_id, "stage": stage,
                             "event": event, **data})
 
@@ -131,10 +134,8 @@ def assert_trace_continuity(outcome: Outcome, case_id: str) -> None:
     assert outcome.trace.case_id == case_id
     assert outcome.trace.events
     assert all(event["case_id"] == case_id for event in outcome.trace.events)
-    assert outcome.trace.stages == EXPECTED_STAGES[
-        outcome.trace.events[0].get("scenario", "") or
-        next((s for s in EXPECTED_STAGES if s in outcome.trace.stages), "")
-    ]
+    scenario = outcome.trace.events[0]["scenario"]
+    assert outcome.trace.stages == EXPECTED_STAGES[scenario]
 
 
 def test_incomplete_inputs_never_invent_capacity_or_savings() -> None:
@@ -178,7 +179,11 @@ def test_human_review_is_traceable_but_does_not_grant_execution_authority() -> N
     assert len(result.payload["source_digest"]) == 64
     assert result.payload["human_review_recorded"] is True
     assert result.payload["execution_authorized"] is False
-    assert result.trace.events[-2]["candidate_matches_source"] is True
+    revalidation = next(
+        event for event in result.trace.events
+        if event["event"] == "candidate_revalidated"
+    )
+    assert revalidation["candidate_matches_source"] is True
 
 
 def test_each_event_preserves_same_workflow_id() -> None:
