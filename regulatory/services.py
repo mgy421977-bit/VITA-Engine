@@ -24,6 +24,7 @@ def _calculate_scope(rules, normalized, evaluation_date, product_description=Non
 class RegulatoryRepository:
     def add_scope_rule(self, rule: CNScopeRule) -> None: raise NotImplementedError
     def list_scope_rules(self, tenant_id: str, regulation_version: str) -> list[CNScopeRule]: raise NotImplementedError
+    def catalog_hash(self, tenant_id: str, regulation_version: str) -> str: raise NotImplementedError
     def save_scope_assessment(self, assessment: ScopeAssessment) -> None: raise NotImplementedError
     def get_scope_assessment(self, tenant_id: str, assessment_id: str) -> ScopeAssessment|None: raise NotImplementedError
     def save_importer(self, tenant_id: str, importer: ImporterIdentity) -> None: raise NotImplementedError
@@ -42,6 +43,7 @@ class InMemoryRegulatoryRepository(RegulatoryRepository):
         if any((r.tenant_id,r.regulation_version,r.scope_rule_id)==key for values in self.rules.values() for r in values): raise ValueError('Mükerrer regulatory kural kimliği.')
         self.rules.setdefault(rule.tenant_id,[]).append(rule)
     def list_scope_rules(self, tenant_id, regulation_version): return [r for r in self.rules.get(tenant_id,[]) if r.regulation_version==regulation_version and r.record_status=='active']
+    def catalog_hash(self, tenant_id, regulation_version): return ruleset_catalog_hash(self.list_scope_rules(tenant_id,regulation_version))
     def save_scope_assessment(self, assessment):
         if assessment.assessment_id != assessment.identity(): raise ValueError('Scope assessment değiştirilemez veya geçersiz.')
         if assessment.fingerprint() != assessment.assessment_fingerprint: raise ValueError('Scope assessment fingerprint doğrulaması başarısız.')
@@ -79,7 +81,7 @@ class CNProductScopeService:
             date.fromisoformat(evaluation_date)
         except (TypeError,ValueError) as exc: return ScopeAssessment(tenant_id,'','2000-01-01',regulation_version,ScopeDecision.INSUFFICIENT_CODE,reason=str(exc))
         decision,ids,reason,threshold_exempt=_calculate_scope(self.repository.list_scope_rules(tenant_id,regulation_version),normalized,evaluation_date,product_description)
-        result=ScopeAssessment(tenant_id,normalized,evaluation_date,regulation_version,decision,ids,reason=reason,product_description=product_description,threshold_exempt=threshold_exempt); self.repository.save_scope_assessment(result); return result
+        result=ScopeAssessment(tenant_id,normalized,evaluation_date,regulation_version,decision,ids,reason=reason,product_description=product_description,threshold_exempt=threshold_exempt,catalog_hash=self.repository.catalog_hash(tenant_id,regulation_version)); self.repository.save_scope_assessment(result); return result
 
 class EUImporterObligationService:
     THRESHOLD_TONNES=50.0

@@ -2,7 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-import hashlib, math, re
+import hashlib, json, math, re
 
 class ScopeDecision(str, Enum):
     COVERED='COVERED'; EXCLUDED='EXCLUDED'; NOT_LISTED='NOT_LISTED'; AMBIGUOUS='AMBIGUOUS'; INSUFFICIENT_CODE='INSUFFICIENT_CODE'
@@ -49,6 +49,20 @@ class CNScopeRule:
         if self.effective_to and self.effective_to < self.effective_from: raise ValueError('Geçersiz yürürlük aralığı.')
         if self.match_prefix is not None and (not self.match_prefix.isdigit() or not self.match_prefix.startswith(self.cn_code)): raise ValueError('Geçersiz kural eşleşme öneki.')
 
+def ruleset_catalog_hash(rules: tuple[CNScopeRule,...]|list[CNScopeRule]) -> str:
+    rows=[{
+        'tenant_id':r.tenant_id,'scope_rule_id':r.scope_rule_id,'regulation_id':r.regulation_id,
+        'regulation_version':r.regulation_version,'sector':r.sector,'cn_code':r.cn_code,
+        'code_level':r.code_level,'description':r.description,'rule_type':r.rule_type.value,
+        'description_condition':r.description_condition,'greenhouse_gases':list(r.greenhouse_gases),
+        'effective_from':r.effective_from,'effective_to':r.effective_to,'source_title':r.source_title,
+        'source_url':r.source_url,'source_article_or_annex':r.source_article_or_annex,
+        'publication_date':r.publication_date,'retrieved_at':r.retrieved_at,
+        'record_status':r.record_status,'match_prefix':r.match_prefix,'threshold_exempt':r.threshold_exempt,
+    } for r in sorted(rules,key=lambda x:(x.scope_rule_id,x.cn_code,x.code_level))]
+    canonical=json.dumps(rows,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
 @dataclass(frozen=True)
 class ImporterIdentity:
     importer_id: str; legal_name: str; eu_country: str; role: ImporterRole=ImporterRole.IMPORTER
@@ -65,7 +79,7 @@ class CustomsRepresentative:
 @dataclass(frozen=True)
 class ScopeAssessment:
     tenant_id: str; cn_code: str; evaluation_date: str; regulation_version: str; decision: ScopeDecision
-    matched_rule_ids: tuple[str,...]=(); missing_information: tuple[str,...]=(); reason: str=''; assessment_id: str=''; assessment_fingerprint: str=''; product_description: str|None=None; threshold_exempt: bool=False
+    matched_rule_ids: tuple[str,...]=(); missing_information: tuple[str,...]=(); reason: str=''; assessment_id: str=''; assessment_fingerprint: str=''; product_description: str|None=None; threshold_exempt: bool=False; catalog_hash: str=''
     def __post_init__(self):
         if not isinstance(self.decision,ScopeDecision): raise ValueError('Scope kararı geçersiz.')
         if self.product_description is not None and (not isinstance(self.product_description,str) or not self.product_description.strip()): raise ValueError('product_description geçersiz.')
