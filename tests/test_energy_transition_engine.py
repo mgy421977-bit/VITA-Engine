@@ -43,7 +43,9 @@ def test_missing_electricity_does_not_create_fake_ges_feasibility():
 
     ges = next(item for item in result.opportunities if item.opportunity_id == "OPP-GES")
     assert ges.status == "BLOCKED"
+    assert result.baseline.scope_2_tco2e is None
     assert "annual_electricity_kwh" in result.feasibility.missing_inputs
+    assert "validated_scope_2_emission_factor" not in result.feasibility.missing_inputs
 
 
 def test_measured_zero_electricity_is_not_treated_as_missing():
