@@ -65,6 +65,18 @@ def test_verified_source_backed_result_can_enter_automated_bom_flow():
     assert VitaPriceIntelligenceAdapter.can_apply_to_bom(response)
 
 
+def test_rejected_overall_status_cannot_enter_automated_bom_flow():
+    response = AnnePriceResearchResponse(
+        status="REJECTED",
+        factual_status="VERIFIED",
+        evidence_status="available",
+        verification_status="VERIFIED",
+        sources=("https://example.com/price",),
+        requires_human=False,
+    )
+    assert not VitaPriceIntelligenceAdapter.can_apply_to_bom(response)
+
+
 def test_request_validation_rejects_empty_item():
     client = FakeAnneClient(None)
     adapter = VitaPriceIntelligenceAdapter(client)
