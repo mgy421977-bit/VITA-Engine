@@ -9,6 +9,7 @@ class ScopeDecision(str, Enum):
 class RuleType(str, Enum): INCLUDE='INCLUDE'; EXCLUDE='EXCLUDE'; EX_ENTRY='EX_ENTRY'
 class ImporterRole(str, Enum): IMPORTER='IMPORTER'
 class ObligationDecision(str, Enum): ABOVE_THRESHOLD='ABOVE_THRESHOLD'; BELOW_THRESHOLD='BELOW_THRESHOLD'; INSUFFICIENT_DATA='INSUFFICIENT_DATA'
+class DatasetStatus(str, Enum): DRAFT='DRAFT'; IN_PROGRESS='IN_PROGRESS'; RECONCILIATION_PENDING='RECONCILIATION_PENDING'; COMPLETE='COMPLETE'; REOPENED='REOPENED'
 
 OFFICIAL_REGULATION_SOURCE='https://eur-lex.europa.eu/eli/reg/2023/956/2025-10-20/eng'
 THRESHOLD_EXEMPT_CN={'27160000':'electricity','28041000':'hydrogen'}
@@ -75,6 +76,19 @@ class CustomsRepresentative:
     representative_id: str; legal_name: str; eu_country: str; importer_id: str
     def __post_init__(self):
         if not all(isinstance(v,str) and v.strip() for v in (self.representative_id,self.legal_name,self.eu_country,self.importer_id)): raise ValueError('Gümrük temsilcisi alanları geçersiz.')
+
+@dataclass(frozen=True)
+class ImporterYearDataset:
+    dataset_id: str; tenant_id: str; importer_id: str; calendar_year: int; status: DatasetStatus=DatasetStatus.DRAFT
+    created_at: str=''; updated_at: str=''; revision: int=1; regulation_version: str|None=None
+    def __post_init__(self):
+        if not all(isinstance(v,str) and v.strip() for v in (self.dataset_id,self.tenant_id,self.importer_id)):
+            raise ValueError('Importer year dataset kimlik alanları gerekli.')
+        if isinstance(self.calendar_year,bool) or not isinstance(self.calendar_year,int) or not 2000 <= self.calendar_year <= 9999:
+            raise ValueError('Dataset takvim yılı geçersiz.')
+        if not isinstance(self.status,DatasetStatus): raise ValueError('Dataset status geçersiz.')
+        if isinstance(self.revision,bool) or not isinstance(self.revision,int) or self.revision < 1:
+            raise ValueError('Dataset revision pozitif tam sayı olmalıdır.')
 
 @dataclass(frozen=True)
 class ScopeAssessment:

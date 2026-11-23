@@ -33,6 +33,9 @@ class RegulatoryRepository:
     def get_representative(self, tenant_id: str, representative_id: str) -> CustomsRepresentative|None: raise NotImplementedError
     def add_import(self, tenant_id: str, item: ImportTransaction) -> None: raise NotImplementedError
     def list_imports(self, tenant_id: str, importer_id: str, year: int, regulation_version: str|None=None) -> list[ImportTransaction]: raise NotImplementedError
+    def create_importer_year_dataset(self, dataset: ImporterYearDataset) -> ImporterYearDataset: raise NotImplementedError
+    def get_importer_year_dataset(self, tenant_id: str, dataset_id: str) -> ImporterYearDataset|None: raise NotImplementedError
+    def transition_importer_year_dataset(self, tenant_id: str, dataset_id: str, target_status: DatasetStatus) -> ImporterYearDataset: raise NotImplementedError
 
 class InMemoryRegulatoryRepository(RegulatoryRepository):
     def __init__(self):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -9,12 +10,12 @@ from typing import Iterator
 
 from regulatory.models import (
     CNScopeRule, CustomsRepresentative, ImportTransaction, ImporterIdentity,
-    ImporterRole, RuleType, ScopeAssessment, ScopeDecision, normalize_cn_code,
+    ImporterRole, RuleType, ScopeAssessment, ScopeDecision, DatasetStatus, ImporterYearDataset, normalize_cn_code,
     ruleset_catalog_hash,
 )
 from regulatory.services import RegulatoryIsolationError, RegulatoryRepository, _calculate_scope
 
-MIGRATION_VERSION = 3
+MIGRATION_VERSION = 4
 
 
 class SQLiteRegulatoryRepository(RegulatoryRepository):
@@ -33,7 +34,9 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
         self.connection.execute("PRAGMA busy_timeout = 5000")
         self._migration_failure_hook = migration_failure_hook
         self._rule_write_depth = 0
+        self._dataset_write_depth = 0
         self.connection.create_function('regulatory_rule_write_authorized', 0, lambda: int(self._rule_write_depth > 0))
+        self.connection.create_function('importer_year_dataset_write_authorized', 0, lambda: int(self._dataset_write_depth > 0))
         self._migrate()
 
     def close(self) -> None:
@@ -144,6 +147,26 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
                 WHEN regulatory_rule_write_authorized() <> 1
                 BEGIN SELECT RAISE(ABORT, 'rules must be added through repository'); END""",
             ])
+            current = 3
+        if current < 4:
+            self._apply_migration(4, [
+                """CREATE TABLE IF NOT EXISTS importer_year_datasets (
+                    dataset_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, importer_id TEXT NOT NULL,
+                    calendar_year INTEGER NOT NULL, status TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL,
+                    regulation_version TEXT,
+                    UNIQUE (tenant_id, importer_id, calendar_year),
+                    FOREIGN KEY (tenant_id, importer_id) REFERENCES importers(tenant_id, importer_id)
+                )""",
+                """CREATE TRIGGER IF NOT EXISTS importer_year_datasets_authorized_insert BEFORE INSERT ON importer_year_datasets
+                WHEN importer_year_dataset_write_authorized() <> 1
+                BEGIN SELECT RAISE(ABORT, 'datasets must be created through repository'); END""",
+                """CREATE TRIGGER IF NOT EXISTS importer_year_datasets_authorized_update BEFORE UPDATE ON importer_year_datasets
+                WHEN importer_year_dataset_write_authorized() <> 1
+                BEGIN SELECT RAISE(ABORT, 'datasets must change status through repository'); END""",
+                "CREATE TRIGGER IF NOT EXISTS importer_year_datasets_no_delete BEFORE DELETE ON importer_year_datasets BEGIN SELECT RAISE(ABORT, 'datasets are append-only'); END",
+                "CREATE INDEX IF NOT EXISTS idx_datasets_tenant_importer_year ON importer_year_datasets(tenant_id, importer_id, calendar_year)",
+            ])
 
     def _apply_migration(self, version: int, statements: list[str]) -> None:
         self.connection.execute("BEGIN IMMEDIATE")
@@ -165,6 +188,14 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
             yield
         finally:
             self._rule_write_depth -= 1
+
+    @contextmanager
+    def _authorized_dataset_write(self) -> Iterator[None]:
+        self._dataset_write_depth += 1
+        try:
+            yield
+        finally:
+            self._dataset_write_depth -= 1
 
     @staticmethod
     def _now() -> str:
@@ -337,6 +368,72 @@ class SQLiteRegulatoryRepository(RegulatoryRepository):
             query += " AND a.regulation_version=?"; args.append(regulation_version)
         rows = self.connection.execute(query + " ORDER BY i.transaction_id", args).fetchall()
         return [ImportTransaction(row['transaction_id'], row['importer_id'], row['calendar_year'], row['cn_code'], row['net_mass'], row['unit'], ScopeDecision(row['scope_decision']), 'stored', row['representative_id'], self._assessment_from_row(row)) for row in rows]
+
+    @staticmethod
+    def _dataset_from_row(row: sqlite3.Row) -> ImporterYearDataset:
+        return ImporterYearDataset(
+            dataset_id=row['dataset_id'], tenant_id=row['tenant_id'], importer_id=row['importer_id'],
+            calendar_year=row['calendar_year'], status=DatasetStatus(row['status']),
+            created_at=row['created_at'], updated_at=row['updated_at'], revision=row['revision'],
+            regulation_version=row['regulation_version'])
+
+    def create_importer_year_dataset(self, dataset: ImporterYearDataset) -> ImporterYearDataset:
+        if dataset.status is not DatasetStatus.DRAFT:
+            raise ValueError('Yeni importer year dataset DRAFT olarak oluşturulmalıdır.')
+        with self._write_transaction():
+            if self.get_importer(dataset.tenant_id, dataset.importer_id) is None:
+                raise RegulatoryIsolationError('Importer dataset tenant içinde bulunamadı.')
+            now = self._now()
+            stored = replace(dataset, created_at=now, updated_at=now, revision=1)
+            try:
+                with self._authorized_dataset_write():
+                    self.connection.execute(
+                        "INSERT INTO importer_year_datasets(dataset_id,tenant_id,importer_id,calendar_year,status,created_at,updated_at,revision,regulation_version) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (stored.dataset_id, stored.tenant_id, stored.importer_id, stored.calendar_year, stored.status.value,
+                         stored.created_at, stored.updated_at, stored.revision, stored.regulation_version),
+                    )
+            except sqlite3.IntegrityError as exc:
+                raise ValueError('Mükerrer importer year dataset kimliği veya dataset identity.') from exc
+            self._append_audit(stored.tenant_id, 'IMPORTER_YEAR_DATASET', stored.dataset_id, 'IMPORTER_YEAR_DATASET_CREATED', stored.regulation_version, {
+                'importer_id': stored.importer_id, 'calendar_year': stored.calendar_year, 'status': stored.status.value, 'revision': stored.revision,
+            })
+            return stored
+
+    def get_importer_year_dataset(self, tenant_id: str, dataset_id: str) -> ImporterYearDataset | None:
+        row = self.connection.execute(
+            "SELECT * FROM importer_year_datasets WHERE tenant_id=? AND dataset_id=?", (tenant_id, dataset_id)
+        ).fetchone()
+        return self._dataset_from_row(row) if row else None
+
+    def transition_importer_year_dataset(self, tenant_id: str, dataset_id: str, target_status: DatasetStatus) -> ImporterYearDataset:
+        if not isinstance(target_status, DatasetStatus):
+            raise ValueError('Dataset status geçersiz.')
+        transitions = {
+            DatasetStatus.DRAFT: {DatasetStatus.IN_PROGRESS},
+            DatasetStatus.IN_PROGRESS: {DatasetStatus.RECONCILIATION_PENDING},
+            DatasetStatus.RECONCILIATION_PENDING: {DatasetStatus.COMPLETE},
+            DatasetStatus.COMPLETE: {DatasetStatus.REOPENED},
+            DatasetStatus.REOPENED: {DatasetStatus.IN_PROGRESS},
+        }
+        with self._write_transaction():
+            row = self.connection.execute(
+                "SELECT * FROM importer_year_datasets WHERE tenant_id=? AND dataset_id=?", (tenant_id, dataset_id)
+            ).fetchone()
+            if row is None:
+                raise RegulatoryIsolationError('Importer year dataset tenant içinde bulunamadı.')
+            current = self._dataset_from_row(row)
+            if target_status not in transitions[current.status]:
+                raise ValueError(f'Geçersiz dataset status geçişi: {current.status.value} -> {target_status.value}')
+            updated = replace(current, status=target_status, updated_at=self._now(), revision=current.revision + 1)
+            with self._authorized_dataset_write():
+                self.connection.execute(
+                    "UPDATE importer_year_datasets SET status=?, updated_at=?, revision=? WHERE tenant_id=? AND dataset_id=?",
+                    (updated.status.value, updated.updated_at, updated.revision, tenant_id, dataset_id),
+                )
+            self._append_audit(tenant_id, 'IMPORTER_YEAR_DATASET', dataset_id, 'IMPORTER_YEAR_DATASET_STATUS_CHANGED', updated.regulation_version, {
+                'from_status': current.status.value, 'to_status': updated.status.value, 'revision': updated.revision,
+            })
+            return updated
 
     def list_audit_events(self, tenant_id: str) -> list[sqlite3.Row]:
         return self.connection.execute("SELECT * FROM regulatory_audit WHERE tenant_id=? ORDER BY audit_event_id", (tenant_id,)).fetchall()

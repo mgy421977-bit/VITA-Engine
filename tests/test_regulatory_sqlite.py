@@ -6,7 +6,7 @@ import json
 from dataclasses import replace
 
 from regulatory.catalog import REGULATION, iron_steel_rules
-from regulatory.models import ScopeDecision, ScopeAssessment, ImporterIdentity, ImportTransaction, CustomsRepresentative
+from regulatory.models import ScopeDecision, ScopeAssessment, ImporterIdentity, ImportTransaction, CustomsRepresentative, ImporterYearDataset, DatasetStatus
 from regulatory.services import CNProductScopeService, EUImporterObligationService, RegulatoryIsolationError
 from regulatory.sqlite_repository import SQLiteRegulatoryRepository
 
@@ -193,7 +193,7 @@ class SQLiteRegulatoryRepositoryTest(unittest.TestCase):
         self.assertEqual(connection.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0], 0)
         self.assertIsNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='regulatory_rules'").fetchone())
         SQLiteRegulatoryRepository(connection=connection)
-        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 3)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 4)
         connection.close()
 
     def test_failed_migration_two_rolls_back_only_migration_two_and_retries(self):
@@ -219,8 +219,83 @@ class SQLiteRegulatoryRepositoryTest(unittest.TestCase):
         self.assertEqual(connection.execute("SELECT COUNT(*) FROM importers WHERE importer_id='existing'").fetchone()[0], 1)
         self.assertIsNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='regulatory_audit_no_update'").fetchone())
         SQLiteRegulatoryRepository(connection=connection)
-        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 3)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 4)
         self.assertIsNotNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='regulatory_audit_no_update'").fetchone())
+        self.assertEqual(connection.execute("SELECT COUNT(*) FROM importers WHERE importer_id='existing'").fetchone()[0], 1)
+        connection.close()
+
+    def test_importer_year_dataset_identity_lifecycle_and_persistence(self):
+        self.repo.save_importer('tenant-a', ImporterIdentity('imp', 'Importer', 'DE'))
+        dataset = self.repo.create_importer_year_dataset(ImporterYearDataset('ds-2026', 'tenant-a', 'imp', 2026))
+        self.assertEqual(dataset.status, DatasetStatus.DRAFT)
+        self.assertEqual(dataset.revision, 1)
+        dataset = self.repo.transition_importer_year_dataset('tenant-a', 'ds-2026', DatasetStatus.IN_PROGRESS)
+        dataset = self.repo.transition_importer_year_dataset('tenant-a', 'ds-2026', DatasetStatus.RECONCILIATION_PENDING)
+        dataset = self.repo.transition_importer_year_dataset('tenant-a', 'ds-2026', DatasetStatus.COMPLETE)
+        self.assertEqual(dataset.revision, 4)
+        dataset = self.repo.transition_importer_year_dataset('tenant-a', 'ds-2026', DatasetStatus.REOPENED)
+        self.assertEqual(dataset.status, DatasetStatus.REOPENED)
+        self.repo.close()
+        reopened = SQLiteRegulatoryRepository(self.path)
+        self.assertEqual(reopened.get_importer_year_dataset('tenant-a', 'ds-2026'), dataset)
+        reopened.close()
+        self.repo = SQLiteRegulatoryRepository(self.path)
+
+    def test_dataset_duplicate_identity_and_invalid_transitions_are_rejected(self):
+        self.repo.save_importer('tenant-a', ImporterIdentity('imp', 'Importer', 'DE'))
+        self.repo.create_importer_year_dataset(ImporterYearDataset('ds-2026', 'tenant-a', 'imp', 2026))
+        with self.assertRaises(ValueError):
+            self.repo.create_importer_year_dataset(ImporterYearDataset('ds-duplicate', 'tenant-a', 'imp', 2026))
+        with self.assertRaises(ValueError):
+            self.repo.transition_importer_year_dataset('tenant-a', 'ds-2026', DatasetStatus.COMPLETE)
+        self.assertEqual(self.repo.connection.execute('SELECT COUNT(*) FROM importer_year_datasets').fetchone()[0], 1)
+
+    def test_dataset_tenant_and_importer_isolation(self):
+        self.repo.save_importer('tenant-a', ImporterIdentity('imp-a', 'Importer A', 'DE'))
+        self.repo.save_importer('tenant-b', ImporterIdentity('imp-b', 'Importer B', 'FR'))
+        self.repo.create_importer_year_dataset(ImporterYearDataset('ds-a', 'tenant-a', 'imp-a', 2026))
+        self.repo.create_importer_year_dataset(ImporterYearDataset('ds-b', 'tenant-b', 'imp-b', 2026))
+        self.assertIsNone(self.repo.get_importer_year_dataset('tenant-b', 'ds-a'))
+        with self.assertRaises(RegulatoryIsolationError):
+            self.repo.transition_importer_year_dataset('tenant-b', 'ds-a', DatasetStatus.IN_PROGRESS)
+        with self.assertRaises(RegulatoryIsolationError):
+            self.repo.create_importer_year_dataset(ImporterYearDataset('bad', 'tenant-a', 'imp-b', 2026))
+        self.assertEqual(self.repo.connection.execute('SELECT COUNT(*) FROM importer_year_datasets').fetchone()[0], 2)
+
+    def test_dataset_audit_chain_records_create_and_status_events(self):
+        self.repo.save_importer('tenant-a', ImporterIdentity('imp', 'Importer', 'DE'))
+        self.repo.create_importer_year_dataset(ImporterYearDataset('ds-2026', 'tenant-a', 'imp', 2026, regulation_version=REGULATION))
+        self.repo.transition_importer_year_dataset('tenant-a', 'ds-2026', DatasetStatus.IN_PROGRESS)
+        events = self.repo.connection.execute(
+            "SELECT event_type, entity_type, entity_id FROM regulatory_audit WHERE entity_type='IMPORTER_YEAR_DATASET' ORDER BY audit_event_id"
+        ).fetchall()
+        self.assertEqual([(x[0], x[1], x[2]) for x in events], [
+            ('IMPORTER_YEAR_DATASET_CREATED', 'IMPORTER_YEAR_DATASET', 'ds-2026'),
+            ('IMPORTER_YEAR_DATASET_STATUS_CHANGED', 'IMPORTER_YEAR_DATASET', 'ds-2026'),
+        ])
+        self.assertTrue(self.repo.verify_audit_chain('tenant-a'))
+
+    def test_failed_migration_four_rolls_back_and_retries(self):
+        migration_path = os.path.join(self.tmp.name, 'migration-four.sqlite3')
+        seed = SQLiteRegulatoryRepository(migration_path)
+        seed.save_importer('tenant-a', ImporterIdentity('existing', 'Existing', 'DE'))
+        seed.close()
+        connection = sqlite3.connect(migration_path, isolation_level=None)
+        for trigger in ('importer_year_datasets_authorized_insert', 'importer_year_datasets_authorized_update', 'importer_year_datasets_no_delete'):
+            connection.execute(f'DROP TRIGGER IF EXISTS {trigger}')
+        connection.execute('DROP TABLE importer_year_datasets')
+        connection.execute('DELETE FROM schema_migrations WHERE version=4')
+        def fail(version, index):
+            if version == 4 and index == 2:
+                raise RuntimeError('artificial migration four failure')
+        with self.assertRaises(RuntimeError):
+            SQLiteRegulatoryRepository(connection=connection, migration_failure_hook=fail)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 3)
+        self.assertIsNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='importer_year_datasets'").fetchone())
+        self.assertEqual(connection.execute("SELECT COUNT(*) FROM importers WHERE importer_id='existing'").fetchone()[0], 1)
+        SQLiteRegulatoryRepository(connection=connection)
+        self.assertEqual(connection.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0], 4)
+        self.assertIsNotNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='importer_year_datasets'").fetchone())
         self.assertEqual(connection.execute("SELECT COUNT(*) FROM importers WHERE importer_id='existing'").fetchone()[0], 1)
         connection.close()
 
