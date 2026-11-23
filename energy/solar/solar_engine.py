@@ -20,6 +20,8 @@ class SolarEngine:
 
     @staticmethod
     def _positive(name: str, value: float, *, allow_zero: bool = False) -> float:
+        if isinstance(value, bool):
+            raise ValueError(f"{name} must be a finite {'non-negative' if allow_zero else 'positive'} number")
         try:
             number = float(value)
         except (TypeError, ValueError) as exc:
