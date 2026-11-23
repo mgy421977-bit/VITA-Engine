@@ -56,7 +56,7 @@ class FacilityProductionTest(unittest.TestCase):
         self.r.save_facility('t',Facility('t','c','f1','F1','TR')); self.r.save_facility('t',Facility('t','c','f2','F2','TR'))
         self.r.save_production_line('t',ProductionLine('t','c','f1','l1','L1','L1','steel')); self.r.save_production_line('t',ProductionLine('t','c','f2','l2','L2','L2','steel'))
         self.r.save_product('t',Product('t','c','p','P','P','steel','t')); self.r.save_route('t',ProductionRoute('t','c','f1','l1','r','R','R')); self.r.save_reporting_period('t',ReportingPeriod('t','c','rp','P','2025-01-01','2025-12-31'))
-        with self.assertRaises(Exception): self.r.save_production_record('t',ProductionRecord('t','c','f2','l2','p','r','rp','x',1,'t'))
+        with self.assertRaises(sqlite3.IntegrityError): self.r.save_production_record('t',ProductionRecord('t','c','f2','l2','p','r','rp','x',1,'t'))
 
     def test_different_companies_cannot_share_production_dependencies(self):
         self.r.save_user(User('u2','u2@x','User 2')); self.r.add_membership(TenantMembership('t','u2','tenant_member'))
@@ -116,5 +116,42 @@ class FacilityProductionTest(unittest.TestCase):
         service.add_record('t','u',ProductionRecord('t','c','f2','l2','p','r2','rp2','two',20,'t','2026-06-01'))
         self.assertEqual(self.r.connection.execute("SELECT COUNT(*) AS c FROM production_records WHERE tenant_id='t' AND company_id='c'").fetchone()['c'],2)
         self.assertEqual(self.r.get_product('t','c','p').product_id,'p')
+
+
+    def _company_two_context(self):
+        self.r.create_company_with_access('t',Company('t','c2','Company 2','TR'),CompanyAccess('t','c2','u','company_admin','u'))
+        self.r.save_facility('t',Facility('t','c2','f2','F2','TR'))
+        self.r.save_production_line('t',ProductionLine('t','c2','f2','l2','L2','L2','steel'))
+        self.r.save_product('t',Product('t','c2','p2','P2','P2','steel','t'))
+        self.r.save_process('t',Process('t','c2','pr2','PR2','Process 2','steel'))
+        self.r.save_route('t',ProductionRoute('t','c2','f2','l2','r2','R2','R2'))
+        self.r.save_reporting_period('t',ReportingPeriod('t','c2','rp2','2025','2025-01-01','2025-12-31'))
+
+    def test_company_two_cannot_use_company_one_product_when_other_dependencies_are_valid(self):
+        self._context()
+        self._company_two_context()
+        record = ProductionRecord('t','c2','f2','l2','p','r2','rp2','bad-product',1,'t')
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.r.save_production_record('t',record)
+        count = self.r.connection.execute("SELECT COUNT(*) AS c FROM production_records WHERE tenant_id='t' AND company_id='c2'").fetchone()['c']
+        self.assertEqual(count,0)
+
+    def test_company_two_cannot_use_company_one_route_when_other_dependencies_are_valid(self):
+        self._context()
+        self._company_two_context()
+        record = ProductionRecord('t','c2','f2','l2','p2','r','rp2','bad-route',1,'t')
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.r.save_production_record('t',record)
+        count = self.r.connection.execute("SELECT COUNT(*) AS c FROM production_records WHERE tenant_id='t' AND company_id='c2'").fetchone()['c']
+        self.assertEqual(count,0)
+
+    def test_company_two_cannot_use_company_one_reporting_period_when_other_dependencies_are_valid(self):
+        self._context()
+        self._company_two_context()
+        record = ProductionRecord('t','c2','f2','l2','p2','r2','rp','bad-period',1,'t')
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.r.save_production_record('t',record)
+        count = self.r.connection.execute("SELECT COUNT(*) AS c FROM production_records WHERE tenant_id='t' AND company_id='c2'").fetchone()['c']
+        self.assertEqual(count,0)
 
 if __name__ == '__main__': unittest.main()
