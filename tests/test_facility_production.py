@@ -1,4 +1,7 @@
 import math
+import os
+import sqlite3
+import tempfile
 import unittest
 
 from core.repository.sqlite import SQLiteRepository
@@ -28,7 +31,7 @@ class FacilityProductionTest(unittest.TestCase):
         with self.assertRaises(ValueError): ReportingPeriod('t','c','rp','bad','2025-12-31','2025-01-01')
     def test_composite_foreign_key_rejects_other_facility_line(self):
         self.r.save_facility('t',Facility('t','c','f','F','TR')); self.r.save_production_line('t',ProductionLine('t','c','f','l','L','L','steel'))
-        with self.assertRaises(Exception): self.r.save_route('t',ProductionRoute('t','c','other','l','r','R','R'))
+        with self.assertRaises(sqlite3.IntegrityError): self.r.save_route('t',ProductionRoute('t','c','other','l','r','R','R'))
     def test_tenant_boundary(self):
         with self.assertRaises(TenantIsolationError): self.r.save_facility('other',Facility('t','c','f','F','TR'))
 
@@ -59,7 +62,7 @@ class FacilityProductionTest(unittest.TestCase):
         self.r.save_user(User('u2','u2@x','User 2')); self.r.add_membership(TenantMembership('t','u2','tenant_member'))
         self.r.create_company_with_access('t',Company('t','c2','Company 2','TR'),CompanyAccess('t','c2','u','company_admin','u'))
         self.r.save_product('t',Product('t','c','p','P','P','steel','t'))
-        with self.assertRaises(Exception): self.r.save_production_record('t',ProductionRecord('t','c2','f','l','p','r','rp','cross',1,'t'))
+        with self.assertRaises(sqlite3.IntegrityError): self.r.save_production_record('t',ProductionRecord('t','c2','f','l','p','r','rp','cross',1,'t'))
         self.assertIsNone(self.r.get_product('t','c2','p'))
 
     def test_unauthorized_user_cannot_write_and_suspended_tenant_cannot_add_step(self):
@@ -81,5 +84,37 @@ class FacilityProductionTest(unittest.TestCase):
     def test_end_date_alone_is_checked_against_period(self):
         self._context(); service=ProductionService(self.r)
         with self.assertRaises(ValueError): service.add_record('t','u',ProductionRecord('t','c','f','l','p','r','rp','bad-end',1,'t',None,'2026-01-01'))
+
+    def test_concurrent_file_connections_cannot_write_during_immediate_lock(self):
+        handle, path = tempfile.mkstemp(suffix='.sqlite3'); os.close(handle)
+        first = second = None
+        try:
+            first = SQLiteRepository(path)
+            first.save_tenant(Tenant('t','Tenant')); first.save_user(User('u','file@x','File User')); first.add_membership(TenantMembership('t','u','tenant_admin'))
+            first.create_company_with_access('t',Company('t','c','Company','TR'),CompanyAccess('t','c','u','company_admin','u'))
+            second = SQLiteRepository(path); second.connection.execute('PRAGMA busy_timeout=100')
+            first.connection.execute('BEGIN IMMEDIATE')
+            with self.assertRaises(sqlite3.OperationalError):
+                second.save_reporting_period('t',ReportingPeriod('t','c','locked','Locked','2026-01-01','2026-12-31'))
+            first.connection.rollback()
+            self.assertIsNone(second.get_reporting_period('t','c','locked'))
+            second.save_reporting_period('t',ReportingPeriod('t','c','after','After','2026-01-01','2026-12-31'))
+            self.assertIsNotNone(first.get_reporting_period('t','c','after'))
+        finally:
+            if first: first.close()
+            if second: second.close()
+            os.unlink(path)
+
+    def test_same_product_can_be_recorded_at_multiple_facilities_and_periods(self):
+        self._context()
+        self.r.save_facility('t',Facility('t','c','f2','F2','TR'))
+        self.r.save_production_line('t',ProductionLine('t','c','f2','l2','L2','L2','steel'))
+        self.r.save_route('t',ProductionRoute('t','c','f2','l2','r2','R2','R2'))
+        self.r.save_reporting_period('t',ReportingPeriod('t','c','rp2','2026','2026-01-01','2026-12-31'))
+        service=ProductionService(self.r)
+        service.add_record('t','u',ProductionRecord('t','c','f','l','p','r','rp','one',10,'t','2025-06-01'))
+        service.add_record('t','u',ProductionRecord('t','c','f2','l2','p','r2','rp2','two',20,'t','2026-06-01'))
+        self.assertEqual(self.r.connection.execute("SELECT COUNT(*) AS c FROM production_records WHERE tenant_id='t' AND company_id='c'").fetchone()['c'],2)
+        self.assertEqual(self.r.get_product('t','c','p').product_id,'p')
 
 if __name__ == '__main__': unittest.main()

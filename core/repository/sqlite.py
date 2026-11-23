@@ -251,11 +251,11 @@ class SQLiteRepository:
     def save_reporting_period(self, tenant_id, x):
         self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id)
         try:
-            self.connection.execute("BEGIN")
+            self.connection.execute("BEGIN IMMEDIATE")
             conflict = self.connection.execute("SELECT 1 FROM reporting_periods WHERE tenant_id=? AND company_id=? AND start_date <= ? AND end_date >= ?", (x.tenant_id,x.company_id,x.end_date,x.start_date)).fetchone()
             if conflict: raise ValueError("Aynı şirket için raporlama dönemleri çakışamaz.")
             self.connection.execute("INSERT INTO reporting_periods VALUES (?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.reporting_period_id,x.period_name,x.start_date,x.end_date,x.status)); self.connection.commit()
-        except Exception:
+        except (sqlite3.IntegrityError, sqlite3.OperationalError, ValueError):
             self.connection.rollback(); raise
     def list_reporting_periods(self, tenant_id, company_id):
         self._require_active_tenant(tenant_id); self._require_company(tenant_id, company_id)
