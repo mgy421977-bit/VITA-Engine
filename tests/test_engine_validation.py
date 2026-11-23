@@ -15,6 +15,10 @@ class TestConverterHelpers(unittest.TestCase):
     def test_co2_factor_is_explicitly_configurable(self):
         self.assertEqual(co2_savings(1000, 0.4), 0.4)
 
+    def test_co2_factor_is_required(self):
+        with self.assertRaises(TypeError):
+            co2_savings(1000)
+
     def test_roi_requires_positive_inputs(self):
         self.assertEqual(calculate_roi(1000, 200)["payback_years"], 5)
         for args in ((0, 200), (1000, 0), (-1, 200), (1000, math.inf)):
