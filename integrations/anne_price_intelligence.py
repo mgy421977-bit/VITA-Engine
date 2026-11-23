@@ -93,7 +93,8 @@ class VitaPriceIntelligenceAdapter:
     def can_apply_to_bom(response: AnnePriceResearchResponse) -> bool:
         """Only an ANNE-verified, source-backed result can enter automated BOM flow."""
         return (
-            response.factual_status.upper() == "VERIFIED"
+            response.status.upper() == "VERIFIED"
+            and response.factual_status.upper() == "VERIFIED"
             and response.verification_status.upper() == "VERIFIED"
             and response.evidence_status.lower() in {"available", "verified"}
             and bool(response.sources)
