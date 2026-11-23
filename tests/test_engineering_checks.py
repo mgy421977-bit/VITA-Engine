@@ -49,6 +49,13 @@ class TestEngineeringChecks(unittest.TestCase):
         self.assertIn("NEGATIVE_CAPACITY", codes)
         self.assertIn("NON_FINITE_FIELD", codes)
 
+    def test_boolean_values_are_not_accepted_as_numeric_inputs(self):
+        result = validate_engineering_result({"capacity_kw": True})
+        self.assertFalse(result["valid"])
+        self.assertIn("NON_NUMERIC_FIELD", [x["code"] for x in result["issues"]])
+        with self.assertRaises(ValueError):
+            validate_engineering_result({}, relative_tolerance=True)
+
     def test_invalid_tolerance_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_engineering_result({}, relative_tolerance=2)
