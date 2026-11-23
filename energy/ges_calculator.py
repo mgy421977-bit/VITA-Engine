@@ -16,6 +16,8 @@ DEFAULT_SPECIFIC_YIELD_KWH_PER_KWP_YEAR = 1400.0
 
 def _positive_finite(name: str, value: float) -> float:
     """Return a finite positive float or raise a useful ValueError."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a finite positive number")
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:
