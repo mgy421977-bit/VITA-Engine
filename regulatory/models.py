@@ -97,4 +97,4 @@ class ImportTransaction:
 @dataclass(frozen=True)
 class ImporterObligationAssessment:
     decision: ObligationDecision; importer_id: str; calendar_year: int; cumulative_mass: float|None; threshold_tonnes: float=50.0
-    missing_information: tuple[str,...]=(); reason: str=''; regulation_version: str=''; threshold_exempt_mass: float=0.0; obligation_continues: bool=False
+    missing_information: tuple[str,...]=(); reason: str=''; regulation_version: str=''; threshold_exempt_mass: float=0.0; obligation_continues: bool|None=None

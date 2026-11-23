@@ -85,7 +85,7 @@ class RegulatoryTest(unittest.TestCase):
   self.add_import('new','i','7301',20,assessment=v2assessment)
   result=self.imp.assess('t','i',2026,REGULATION)
   self.assertEqual(result.decision,ObligationDecision.INSUFFICIENT_DATA)
-  self.assertIn('regulation_version',result.missing_information)
+  self.assertIn('regulation_version',result.missing_information); self.assertIsNone(result.obligation_continues)
  def test_assessment_cn_and_year_must_match_transaction(self):
   self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
   assessment=self.assessment('7301')
@@ -97,17 +97,29 @@ class RegulatoryTest(unittest.TestCase):
   self.add_import('b','i','7301',20,'tonne')
   self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.BELOW_THRESHOLD)
   self.add_import('c','i','7301',0.001,'tonne')
-  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.ABOVE_THRESHOLD)
+  result=self.imp.assess('t','i',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.ABOVE_THRESHOLD); self.assertTrue(result.obligation_continues)
+ def test_above_threshold_normal_cbam_goods_keeps_obligation_active(self):
+  self.repo.save_importer('t',ImporterIdentity('above','Above','DE'))
+  self.add_import('above-tx','above','7301',60)
+  result=self.imp.assess('t','above',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.ABOVE_THRESHOLD); self.assertTrue(result.obligation_continues)
+ def test_below_threshold_without_exempt_goods_does_not_continue(self):
+  self.repo.save_importer('t',ImporterIdentity('below','Below','DE'))
+  self.add_import('below-tx','below','7301',40)
+  result=self.imp.assess('t','below',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.BELOW_THRESHOLD); self.assertFalse(result.obligation_continues)
  def test_uncertain_scope_cannot_produce_below_threshold(self):
   self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
   assessment=self.assessment('72')
   self.add_import('x','i','72',1,assessment=assessment)
   result=self.imp.assess('t','i',2026,REGULATION)
-  self.assertEqual(result.decision,ObligationDecision.INSUFFICIENT_DATA)
+  self.assertEqual(result.decision,ObligationDecision.INSUFFICIENT_DATA); self.assertIsNone(result.obligation_continues)
  def test_unknown_unit_is_insufficient_data(self):
   self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
   self.add_import('x','i','7301',1,'pallet')
-  self.assertEqual(self.imp.assess('t','i',2026,REGULATION).decision,ObligationDecision.INSUFFICIENT_DATA)
+  result=self.imp.assess('t','i',2026,REGULATION)
+  self.assertEqual(result.decision,ObligationDecision.INSUFFICIENT_DATA); self.assertIsNone(result.obligation_continues)
  def test_mass_conversion_exact_and_above_threshold(self):
   self.repo.save_importer('t',ImporterIdentity('i','Importer','DE'))
   self.add_import('a','i','7301',30000,'kg'); self.add_import('b','i','7301',20,'tonnes')
