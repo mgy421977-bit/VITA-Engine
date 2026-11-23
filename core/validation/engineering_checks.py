@@ -12,6 +12,8 @@ from typing import Any
 def validate_engineering_result(result: dict[str, Any], *, relative_tolerance: float = 0.01) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise ValueError("result must be a dictionary")
+    if isinstance(relative_tolerance, bool):
+        raise ValueError("relative_tolerance must be between 0 and 1")
     try:
         tolerance = float(relative_tolerance)
     except (TypeError, ValueError) as exc:
@@ -23,6 +25,9 @@ def validate_engineering_result(result: dict[str, Any], *, relative_tolerance: f
 
     def number(key: str) -> float | None:
         if key not in result or result[key] is None:
+            return None
+        if isinstance(result[key], bool):
+            issues.append({"code": "NON_NUMERIC_FIELD", "field": key, "message": f"{key} is not numeric."})
             return None
         try:
             value = float(result[key])
