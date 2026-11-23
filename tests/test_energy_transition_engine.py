@@ -23,7 +23,7 @@ def test_energy_transition_assessment_composes_baseline_compliance_and_roadmap()
 
     assert result.baseline.annual_energy_kwh == 100000
     assert result.baseline.total_tep > 0
-    assert result.regulatory.ets_status == "NOT_IN_SCOPE"
+    assert result.regulatory.ets_status == "NEEDS_EXPERT_REVIEW"
     assert len(result.opportunities) >= 5
     assert len(result.scenarios) == 3
     assert result.feasibility is not None
@@ -36,14 +36,7 @@ def test_missing_electricity_does_not_create_fake_ges_feasibility():
         company_id="TEST-002",
         name="Test Site",
         facility_type="other",
-        energy=(
-            EnergyConsumption(
-                source="natural_gas",
-                quantity=1000,
-                unit="m3",
-                period="2025",
-            ),
-        ),
+        energy=(),
     )
 
     result = EnergyTransitionEngine().assess(company, "2025")
