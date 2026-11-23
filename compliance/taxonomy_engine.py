@@ -3,7 +3,8 @@
 This module models the published regulatory framework without inventing the
 technical screening criteria in Annex I. Activity-level criteria must be
 loaded from a verified regulatory catalog before a conformity conclusion is
-made.
+made. A registered activity and high-level DNSH/safeguard flags are not enough
+to establish alignment.
 """
 from __future__ import annotations
 
@@ -98,7 +99,7 @@ class TaxonomyEngine:
 
         if activity is None:
             return TaxonomyAssessment(
-                status="ELIGIBLE_PENDING_CRITERIA",
+                status="UNKNOWN",
                 activity_code=activity_code,
                 activity_title=None,
                 sector=None,
@@ -126,15 +127,23 @@ class TaxonomyEngine:
                 ),
             )
 
+        # TaxonomyActivity currently contains identity metadata only. The
+        # activity-specific technical screening criteria catalog and evidence
+        # evaluation are not implemented, so an ALIGNED conclusion is unsafe.
         return TaxonomyAssessment(
-            status="ALIGNED",
+            status="ELIGIBLE_PENDING_CRITERIA",
             activity_code=activity.activity_code,
             activity_title=activity.title,
             sector=activity.sector,
             significant_contribution_objectives=objectives,
             do_no_significant_harm_checked=True,
             minimum_social_safeguards_checked=True,
-            reason="Girilen kriter sonuçlarına göre üç temel koşul sağlanmıştır.",
+            reason=(
+                "Genel katkı, DNSH ve asgari sosyal güvence girdileri sağlandı; "
+                "ancak faaliyete özgü teknik tarama kriterleri ve kanıtlar "
+                "doğrulanmış bir katalog üzerinden değerlendirilmedi. "
+                "Bu nedenle ALIGNED sonucu üretilemez."
+            ),
         )
 
 

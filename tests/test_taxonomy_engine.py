@@ -13,7 +13,7 @@ def test_taxonomy_fails_closed_without_activity_criteria():
         do_no_significant_harm=True,
         minimum_social_safeguards=True,
     )
-    assert result.status == "ELIGIBLE_PENDING_CRITERIA"
+    assert result.status == "UNKNOWN"
     assert not result.is_verified_alignment
 
 
@@ -30,7 +30,7 @@ def test_taxonomy_requires_all_three_alignment_conditions():
     assert result.status == "NEEDS_EXPERT_REVIEW"
 
 
-def test_taxonomy_can_return_alignment_only_from_explicit_verified_inputs():
+def test_taxonomy_never_claims_alignment_without_technical_criteria_catalog():
     engine = TaxonomyEngine((
         TaxonomyActivity("TEST-001", "Test activity", "Energy"),
     ))
@@ -43,5 +43,6 @@ def test_taxonomy_can_return_alignment_only_from_explicit_verified_inputs():
         do_no_significant_harm=True,
         minimum_social_safeguards=True,
     )
-    assert result.status == "ALIGNED"
-    assert result.is_verified_alignment
+    assert result.status == "ELIGIBLE_PENDING_CRITERIA"
+    assert not result.is_verified_alignment
+    assert "teknik tarama kriterleri" in result.reason.lower()

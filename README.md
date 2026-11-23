@@ -102,7 +102,7 @@ The Green Taxonomy boundary models the six environmental objectives and the thre
 The engine intentionally fails closed when activity-level technical screening criteria are not present in a verified catalog. It does not invent conformity conclusions.
 
 The TR ETS pre-assessment distinguishes the regulation's capacity categories:
-- Category A: up to and including 50,000 tCO2e/year — not in the ETS scope on the capacity screen alone.
+- Category A: up to and including 50,000 tCO2e/year — a capacity band only; capacity alone does not establish exclusion. Annex I activity matching and the other scope conditions require review.
 - Category B: above 50,000 and up to 500,000 tCO2e/year — expert/activity-annex review required.
 - Category C: above 500,000 tCO2e/year — expert/activity-annex review required.
 

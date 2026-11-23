@@ -15,9 +15,21 @@ class TepEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TepEngine().calculate(item)
 
-    def test_negative_consumption_rejected(self):
+    def test_negative_non_finite_and_boolean_consumption_rejected(self):
+        for value in (-1, float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                EnergyConsumption("electricity", value, "kWh", "2025")
+
+    def test_invalid_lower_heating_value_rejected(self):
+        for value in (0, -1, float("nan"), float("inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                EnergyConsumption("natural_gas", 100, "Sm3", "2025", lower_heating_value_mj_per_unit=value)
+
+    def test_invalid_company_numeric_values_rejected(self):
         with self.assertRaises(ValueError):
-            EnergyConsumption("electricity", -1, "kWh", "2025")
+            CompanyProfile("C-4", "Invalid", "industrial", installed_power_mw=float("nan"))
+        with self.assertRaises(ValueError):
+            CompanyProfile("C-5", "Invalid", "industrial", active_business_count=True)
 
 
 class ComplianceTests(unittest.TestCase):
@@ -29,7 +41,8 @@ class ComplianceTests(unittest.TestCase):
         report = AssessmentService().assess(company, "2025")
         energy_rule = report.rule_results[0]
         self.assertEqual(round(report.total_tep), 1000)
-        self.assertEqual(energy_rule.status, "NON_COMPLIANT")
+        self.assertEqual(energy_rule.status, "NEEDS_EXPERT_REVIEW")
+        self.assertIn("tek başına tüketim verisi ihlal kanıtı değildir", energy_rule.reason)
 
     def test_missing_emission_capacity_is_unknown(self):
         company = CompanyProfile(
