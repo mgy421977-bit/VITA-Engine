@@ -7,6 +7,8 @@ from pathlib import Path
 from company.models import Company, CompanyModuleNeed, CompanyRole, CompanySector, CompanyTradeRelation
 from core.repository.interfaces import TenantIsolationError
 from core.tenancy.models import CompanyAccess, Tenant, TenantMembership, User
+from facility.models import Facility
+from production.models import Process, Product, ProductionLine, ProductionRecord, ProductionRoute, ProductionRouteStep, ReportingPeriod
 
 
 SCHEMA = """
@@ -65,6 +67,15 @@ CREATE TABLE IF NOT EXISTS company_access (
     FOREIGN KEY (tenant_id, company_id) REFERENCES companies(tenant_id, company_id),
     FOREIGN KEY (tenant_id, user_id) REFERENCES tenant_memberships(tenant_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS facilities (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, facility_id TEXT NOT NULL, facility_name TEXT NOT NULL, country TEXT NOT NULL, city TEXT, address TEXT, facility_type TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, facility_id), FOREIGN KEY (tenant_id, company_id) REFERENCES companies(tenant_id, company_id));
+CREATE TABLE IF NOT EXISTS production_lines (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, facility_id TEXT NOT NULL, production_line_id TEXT NOT NULL, line_name TEXT NOT NULL, line_code TEXT NOT NULL, production_type TEXT NOT NULL, capacity_value REAL, capacity_unit TEXT, status TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, facility_id, production_line_id), UNIQUE (tenant_id, company_id, production_line_id), FOREIGN KEY (tenant_id, company_id, facility_id) REFERENCES facilities(tenant_id, company_id, facility_id));
+CREATE TABLE IF NOT EXISTS products (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, product_code TEXT NOT NULL, product_category TEXT NOT NULL, unit_of_measure TEXT NOT NULL, cn_code TEXT, description TEXT, status TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, product_id), FOREIGN KEY (tenant_id, company_id) REFERENCES companies(tenant_id, company_id));
+CREATE TABLE IF NOT EXISTS processes (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, process_id TEXT NOT NULL, process_code TEXT NOT NULL, process_name TEXT NOT NULL, process_category TEXT NOT NULL, description TEXT, status TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, process_id), FOREIGN KEY (tenant_id, company_id) REFERENCES companies(tenant_id, company_id));
+CREATE TABLE IF NOT EXISTS production_routes (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, facility_id TEXT NOT NULL, production_line_id TEXT NOT NULL, route_id TEXT NOT NULL, route_name TEXT NOT NULL, route_code TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, route_id), FOREIGN KEY (tenant_id, company_id, facility_id, production_line_id) REFERENCES production_lines(tenant_id, company_id, facility_id, production_line_id));
+CREATE TABLE IF NOT EXISTS production_route_steps (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, route_id TEXT NOT NULL, process_id TEXT NOT NULL, step_order INTEGER NOT NULL, description TEXT, PRIMARY KEY (tenant_id, company_id, route_id, step_order), UNIQUE (tenant_id, company_id, route_id, process_id), FOREIGN KEY (tenant_id, company_id, route_id) REFERENCES production_routes(tenant_id, company_id, route_id), FOREIGN KEY (tenant_id, company_id, process_id) REFERENCES processes(tenant_id, company_id, process_id));
+CREATE TABLE IF NOT EXISTS reporting_periods (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, reporting_period_id TEXT NOT NULL, period_name TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, reporting_period_id), FOREIGN KEY (tenant_id, company_id) REFERENCES companies(tenant_id, company_id));
+CREATE TABLE IF NOT EXISTS production_records (tenant_id TEXT NOT NULL, company_id TEXT NOT NULL, facility_id TEXT NOT NULL, production_line_id TEXT NOT NULL, product_id TEXT NOT NULL, route_id TEXT NOT NULL, reporting_period_id TEXT NOT NULL, production_record_id TEXT NOT NULL, production_quantity REAL NOT NULL CHECK (production_quantity >= 0), unit_of_measure TEXT NOT NULL, production_date TEXT, production_end_date TEXT, status TEXT NOT NULL, PRIMARY KEY (tenant_id, company_id, production_record_id), FOREIGN KEY (tenant_id, company_id, facility_id, production_line_id) REFERENCES production_lines(tenant_id, company_id, facility_id, production_line_id), FOREIGN KEY (tenant_id, company_id, route_id) REFERENCES production_routes(tenant_id, company_id, route_id), FOREIGN KEY (tenant_id, company_id, product_id) REFERENCES products(tenant_id, company_id, product_id), FOREIGN KEY (tenant_id, company_id, reporting_period_id) REFERENCES reporting_periods(tenant_id, company_id, reporting_period_id));
+
 """
 
 
@@ -214,6 +225,34 @@ class SQLiteRepository:
             "ab_trade_relations": count("company_trade_relations", "AND relation_type IN ('EU_EXPORTER','EU_IMPORTER','EU_CUSTOMER','EU_SUPPLIER')"),
         }
 
+    def save_facility(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO facilities VALUES (?,?,?,?,?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.facility_id,x.facility_name,x.country,x.city,x.address,x.facility_type,x.status,x.created_at,x.updated_at)); self.connection.commit()
+    def get_facility(self, tenant_id, company_id, facility_id):
+        self._require_company(tenant_id,company_id); r=self.connection.execute("SELECT * FROM facilities WHERE tenant_id=? AND company_id=? AND facility_id=?",(tenant_id,company_id,facility_id)).fetchone(); return Facility(**dict(r)) if r else None
+    def save_production_line(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO production_lines VALUES (?,?,?,?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.facility_id,x.production_line_id,x.line_name,x.line_code,x.production_type,x.capacity_value,x.capacity_unit,x.status)); self.connection.commit()
+    def get_production_line(self, tenant_id, company_id, facility_id, line_id):
+        r=self.connection.execute("SELECT * FROM production_lines WHERE tenant_id=? AND company_id=? AND facility_id=? AND production_line_id=?",(tenant_id,company_id,facility_id,line_id)).fetchone(); return ProductionLine(**dict(r)) if r else None
+    def save_product(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO products VALUES (?,?,?,?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.product_id,x.product_name,x.product_code,x.product_category,x.unit_of_measure,x.cn_code,x.description,x.status)); self.connection.commit()
+    def get_product(self, tenant_id, company_id, product_id):
+        r=self.connection.execute("SELECT * FROM products WHERE tenant_id=? AND company_id=? AND product_id=?",(tenant_id,company_id,product_id)).fetchone(); return Product(**dict(r)) if r else None
+    def save_process(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO processes VALUES (?,?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.process_id,x.process_code,x.process_name,x.process_category,x.description,x.status)); self.connection.commit()
+    def save_route(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO production_routes VALUES (?,?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.facility_id,x.production_line_id,x.route_id,x.route_name,x.route_code,x.status)); self.connection.commit()
+    def get_route(self, tenant_id, company_id, route_id):
+        r=self.connection.execute("SELECT * FROM production_routes WHERE tenant_id=? AND company_id=? AND route_id=?",(tenant_id,company_id,route_id)).fetchone(); return ProductionRoute(**dict(r)) if r else None
+    def save_route_step(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self.connection.execute("INSERT INTO production_route_steps VALUES (?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.route_id,x.process_id,x.step_order,x.description)); self.connection.commit()
+    def save_reporting_period(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO reporting_periods VALUES (?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.reporting_period_id,x.period_name,x.start_date,x.end_date,x.status)); self.connection.commit()
+    def list_reporting_periods(self, tenant_id, company_id):
+        return [ReportingPeriod(**dict(r)) for r in self.connection.execute("SELECT * FROM reporting_periods WHERE tenant_id=? AND company_id=?",(tenant_id,company_id))]
+    def get_reporting_period(self, tenant_id, company_id, period_id):
+        r=self.connection.execute("SELECT * FROM reporting_periods WHERE tenant_id=? AND company_id=? AND reporting_period_id=?",(tenant_id,company_id,period_id)).fetchone(); return ReportingPeriod(**dict(r)) if r else None
+    def save_production_record(self, tenant_id, x):
+        self._assert_tenant_match(tenant_id,x.tenant_id); self._require_company(tenant_id,x.company_id); self.connection.execute("INSERT INTO production_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",(x.tenant_id,x.company_id,x.facility_id,x.production_line_id,x.product_id,x.route_id,x.reporting_period_id,x.production_record_id,x.production_quantity,x.unit_of_measure,x.production_date,x.production_end_date,x.status)); self.connection.commit()
     def _insert_company(self, company: Company) -> None:
         self.connection.execute("INSERT INTO companies VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                (company.tenant_id, company.company_id, company.legal_name, company.country,
