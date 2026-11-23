@@ -99,7 +99,7 @@ class TaxonomyEngine:
 
         if activity is None:
             return TaxonomyAssessment(
-                status="ELIGIBLE_PENDING_CRITERIA",
+                status="UNKNOWN",
                 activity_code=activity_code,
                 activity_title=None,
                 sector=None,
