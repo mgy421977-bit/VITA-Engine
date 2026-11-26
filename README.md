@@ -90,3 +90,14 @@ Developed for Vitavolt Global engineering and commercial teams.
 © 2026 Vitavolt Global Enerji İnşaat Taahüt Ltd. Şti.
 
 **🚀 VITA Engine ile sürdürülebilir geleceği tasarlayalım!**
+
+## VITA Quick Feasibility — local prototype
+
+A local-only browser demonstrator is available in `vita_quick_feasibility_app.py`. It binds to loopback (`127.0.0.1`) and does not expose a public web service.
+
+```bash
+pip install -r requirements.txt
+python vita_quick_feasibility_app.py
+```
+
+Open `http://127.0.0.1:8765`. Enter roof area, consumption and catalog product codes. Finance outputs require explicit capex, tariff and annual self-consumption; CO2 requires an explicit applicable factor. Leave these optional fields blank to see a technical-only estimate. The output is preliminary and requires engineering review.
