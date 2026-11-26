@@ -237,3 +237,30 @@ Before contracting, obtain accountant/adviser confirmation of the relevant call 
 | Independent engineering validation | WP1/WP2/WP5/WP6 | Scope to be confirmed | Written offer required if external | TBD | No |
 
 No total budget is proposed until written offers and eligibility checks exist.
+
+
+## 14. Carbon, TR ETS and Green Taxonomy core — implementation update
+
+A runnable deterministic screening core has been added in `compliance/sustainability_core.py` on the feature branch. This is an implementation milestone, not a completed commercial product or a formal compliance service.
+
+### Implemented in code
+- Carbon assessment for configured emission factors with exact-year lookup, Scope 2 electricity handling, source/factor status, warnings, calculation ID and timestamp.
+- Adapter to the existing Turkish ETS preliminary rules engine; missing emissions capacity remains UNKNOWN and the result retains source, rule version and warnings.
+- Separate generic checklist engines for EU Taxonomy and Turkish Green Taxonomy. Each requires an explicit framework version and activity code, records criteria states and evidence IDs, and returns missing-evidence information.
+- Tests for carbon calculations, missing-factor fail-closed behaviour, estimated-data warnings, taxonomy unknown/negative/complete states, and ETS missing-capacity handling.
+- A documented future adapter contract for ANNE AI / VITA Intelligence. No live runtime integration is claimed.
+
+### Technical and regulatory boundary
+The taxonomy checklist is a generic screening engine. It does not yet contain a complete authoritative catalogue of activities and technical screening criteria for either framework. A fully answered checklist is still labelled `POTENTIALLY_ALIGNED_REQUIRES_EXPERT_VERIFICATION`; it must not be represented as official alignment, certification, or assurance. EU and Turkish taxonomy rule sets must remain separate and versioned. Official texts, applicable activity classification, technical criteria, DNSH, minimum safeguards, evidence and effective dates must be validated by a qualified reviewer before rules are treated as authoritative.
+
+The existing TR ETS check is also preliminary. Facility/activity scope, annexes, capacity definitions, thresholds and transitional provisions require current official-source and expert review. Missing inputs must remain UNKNOWN rather than being treated as compliant or out of scope.
+
+### Revised work-package scope
+- **WP1:** validate official source inventory, framework versions, target activities, customer needs and benchmark cases.
+- **WP2:** harden carbon calculation inputs, factor provenance and deterministic result contracts.
+- **WP3:** connect project/product/energy outputs to indicative BOM and quotation workflow.
+- **WP4:** expand ETS readiness and implement reviewed, versioned taxonomy criteria, evidence handling, unknown states and review gates.
+- **WP5:** BESS scenarios and carefully bounded emissions-impact estimates.
+- **WP6:** expert-reviewed validation, user/pilot evaluation and commercialization evidence.
+
+This scope is subject to call rules, realistic supplier quotes and expert availability. Do not claim regulatory completeness, pilot validation, or live ANNE integration until each is demonstrated with evidence.
