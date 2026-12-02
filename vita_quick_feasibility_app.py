@@ -6,6 +6,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from energy.solar.solar_engine import SolarEngine
+from reports.quick_feasibility_report import render_quick_feasibility_report
 
 FIELDS = [
     ("location", "Konum", "İzmir", "text"),
@@ -27,7 +28,7 @@ def render_page(result=None, error=None):
         controls.append(f'<label>{html.escape(label)}<input name="{name}" type="{kind}" step="any" value="{html.escape(default)}"></label>')
     result_html = ""
     if result is not None:
-        result_html = "<h2>Ön değerlendirme sonucu</h2><pre>" + html.escape(json.dumps(result, ensure_ascii=False, indent=2)) + "</pre>"
+        result_html = render_quick_feasibility_report(result) + '<details><summary>Ham hesaplama verisi (JSON)</summary><pre>' + html.escape(json.dumps(result, ensure_ascii=False, indent=2)) + "</pre></details>"
     if error:
         result_html = '<p class="error">' + html.escape(error) + "</p>"
     return """<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -36,7 +37,7 @@ def render_page(result=None, error=None):
     h1{margin-bottom:4px} .muted{color:#536273} form{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;background:white;padding:22px;border-radius:14px}
     label{display:flex;flex-direction:column;gap:6px;font-size:14px}input{padding:10px;border:1px solid #bdc7d1;border-radius:8px;font:inherit}
     button{grid-column:1/-1;padding:13px;border:0;border-radius:8px;background:#173b56;color:white;font-weight:700;font-size:16px}
-    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;padding:18px;border-radius:12px}.error{color:#a11;background:#fee;padding:12px;border-radius:8px}
+    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;padding:18px;border-radius:12px}.report{background:white;margin-top:22px;padding:26px;border-radius:14px}.report table{width:100%;border-collapse:collapse;margin:10px 0 22px}.report th,.report td{text-align:left;padding:9px;border-bottom:1px solid #dce2e7}.report th{width:42%}.report-head{border-bottom:2px solid #173b56;padding-bottom:14px}.report-head p,.report-foot{color:#536273}.report-head strong{display:block;color:#8a4b00;margin:10px 0}.report-head small{display:block;margin-top:10px;color:#536273}.report button{padding:12px 18px;border:0;border-radius:8px;background:#173b56;color:white;font-weight:700}@media print{body{max-width:none;margin:0;background:white}.report{margin:0;padding:0}.report button,form,.notice{display:none!important}details{display:none!important}h2,h3{break-after:avoid}table{break-inside:avoid}}.error{color:#a11;background:#fee;padding:12px;border-radius:8px}
     .notice{background:#fff7df;padding:14px;border-radius:10px;margin:18px 0}</style><body>
     <h1>VITA Quick Feasibility 1.0</h1><p class="muted">Çatı GES ön fizibilite prototipi</p>
     <div class="notice"><b>Önemli:</b> Sonuçlar ön değerlendirmedir. Üretim varsayımsaldır; BOM yaklaşık değerdir. Saatlik çakışma girdisi olmadan tasarruf/geri ödeme, doğrulanmış emisyon faktörü olmadan CO₂ hesaplanmaz. Mühendis onayı gerekir.</div>

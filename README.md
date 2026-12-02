@@ -100,4 +100,4 @@ pip install -r requirements.txt
 python vita_quick_feasibility_app.py
 ```
 
-Open `http://127.0.0.1:8765`. Enter roof area, consumption and catalog product codes. Finance outputs require explicit capex, tariff and annual self-consumption; CO2 requires an explicit applicable factor. Leave these optional fields blank to see a technical-only estimate. The output is preliminary and requires engineering review.
+Open `http://127.0.0.1:8765`. Enter roof area, consumption and catalog product codes. Finance outputs require explicit capex, tariff and annual self-consumption; CO2 requires an explicit applicable factor. Leave these optional fields blank to see a technical-only estimate. The result includes a structured customer-facing preliminary report and raw JSON. Use “Yazdır / PDF olarak kaydet” to print or save the report as PDF. The output is preliminary and requires engineering review.
