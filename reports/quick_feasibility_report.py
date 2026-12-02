@@ -10,7 +10,7 @@ def _value(value):
         return "Hesaplanmadı / veri sağlanmadı"
     if isinstance(value, float):
         return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return html.escape(str(value))
+    return str(value)
 
 
 def render_quick_feasibility_report(result: dict) -> str:
@@ -35,12 +35,12 @@ def render_quick_feasibility_report(result: dict) -> str:
         ("CO₂ azaltımı", f"{_value(result.get('co2_tons_saved'))} ton/yıl"),
     ]
     table_rows = "".join(
-        f"<tr><th>{html.escape(str(label))}</th><td>{value if isinstance(value, str) and value.startswith(('Hesaplanmadı',)) else _value(value)}</td></tr>"
+        f"<tr><th>{html.escape(str(label))}</th><td>{html.escape(str(value))}</td></tr>"
         for label, value in rows
     )
     warning_items = "".join(f"<li>{html.escape(str(item))}</li>" for item in result.get("warnings", []))
     bom_rows = "".join(
-        f"<tr><th>{html.escape(str(label))}</th><td>{_value(value)}</td></tr>"
+        f"<tr><th>{html.escape(str(label))}</th><td>{html.escape(str(value))}</td></tr>"
         for label, value in [
             ("Panel", bom.get("panels")),
             ("İnverter", bom.get("inverter")),
