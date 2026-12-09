@@ -122,7 +122,8 @@ def test_local_app_integrates_existing_solar_engine_without_inventing_finance():
 
 
 def test_result_page_escapes_invoice_values_and_shows_scope_limits():
-    evidence = parse_ubl_invoice(SAMPLE.replace("ÖRNEK SANAYİ".encode("utf-8"), b"<script>"))
+    evidence = parse_ubl_invoice(SAMPLE)
+    evidence["customer_name"] = "<script>alert(1)</script>"
     page = render_page({"invoice": evidence, "solar": None})
     assert "<script>" not in page
     assert "&lt;script&gt;" in page
