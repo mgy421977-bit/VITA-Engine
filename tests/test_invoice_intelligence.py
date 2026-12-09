@@ -1,6 +1,6 @@
 import pytest
 
-from vita_invoice_intelligence_app import _build_result, render_page
+from vita_invoice_intelligence_app import _build_result, _parse_form, render_page
 from vita_invoice_intelligence import apply_period_override, parse_ubl_invoice
 
 
@@ -128,3 +128,21 @@ def test_result_page_escapes_invoice_values_and_shows_scope_limits():
     assert "<script>" not in page
     assert "&lt;script&gt;" in page
     assert "BESS boyutlandırması" in page
+
+
+def test_multipart_upload_form_extracts_file_and_text_fields():
+    boundary = "----vita-invoice-test"
+    body = (
+        f"--{boundary}\r\n".encode()
+        + b'Content-Disposition: form-data; name="manual_kwh"\r\n\r\n'
+        + b"12000\r\n"
+        + f"--{boundary}\r\n".encode()
+        + b'Content-Disposition: form-data; name="invoice_xml"; filename="bill.xml"\r\n'
+        + b"Content-Type: application/xml\r\n\r\n"
+        + b"<Invoice/>\r\n"
+        + f"--{boundary}--\r\n".encode()
+    )
+    fields = _parse_form(f"multipart/form-data; boundary={boundary}", body)
+    assert fields["manual_kwh"] == "12000"
+    assert fields["invoice_xml"]["filename"] == "bill.xml"
+    assert fields["invoice_xml"]["content"] == b"<Invoice/>"
