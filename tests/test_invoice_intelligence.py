@@ -51,7 +51,7 @@ def test_unknown_or_missing_unit_is_not_assumed_to_be_kwh():
 
 
 def test_does_not_fallback_to_largest_quantity():
-    xml = SAMPLE.replace(b"Aktif Enerji Tüketim Bedeli", b"Genel Hizmet Bedeli")
+    xml = SAMPLE.replace("Aktif Enerji Tüketim Bedeli".encode("utf-8"), b"Genel Hizmet Bedeli")
     result = parse_ubl_invoice(xml)
     assert result["consumption_kwh"] == 1250
     assert result["consumption_kwh"] != 68400
