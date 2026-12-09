@@ -12,8 +12,8 @@ import xml.etree.ElementTree as ET
 
 MAX_XML_BYTES = 2 * 1024 * 1024
 CONSUMPTION_RE = re.compile(
-    r"aktif\\s+enerji|aktif\\s+tüketim|aktif\\s+elektrik|"
-    r"elektrik\\s+tüketim|gündüz\\s+tüketim|puant\\s+tüketim|gece\\s+tüketim",
+    r"aktif\s+enerji|aktif\s+tüketim|aktif\s+elektrik|"
+    r"elektrik\s+tüketim|gündüz\s+tüketim|puant\s+tüketim|gece\s+tüketim",
     re.IGNORECASE,
 )
 REACTIVE_RE = re.compile(r"reaktif|endüktif|kapasitif", re.IGNORECASE)
