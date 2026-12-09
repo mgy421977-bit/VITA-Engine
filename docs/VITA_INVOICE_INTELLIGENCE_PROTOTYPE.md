@@ -29,3 +29,16 @@ Open **http://127.0.0.1:8766**. The server binds to loopback only; it is not a p
 The prototype runs on `127.0.0.1`; uploaded XML is processed in memory by the local Python process and is not transmitted by this application. Do not expose this development server to the public internet. The browser, operating system, and other installed software remain outside this application's privacy guarantee.
 
 UBL invoice descriptions vary by supplier. The current line classifier is intentionally conservative and may leave unfamiliar descriptions unclassified. Review the extracted line evidence against the original invoice before using it in a customer report. This is a technical prototype, not a production service or a certified engineering/financial/compliance assessment.
+
+
+## Windows 11 desktop installer
+
+The Windows packaging workflow builds a standalone `VITA.exe` and wraps it in `VITA-Setup.exe` using Inno Setup.
+
+- Run the installer and optionally create a desktop shortcut.
+- The application starts the existing local HTTP handler on `127.0.0.1:8766` and opens the default browser.
+- A small VITA control window remains available to reopen the browser or stop the local server cleanly.
+- The application and invoice processing remain local to the computer; this is not a hosted or network-accessible service.
+- The Windows installer is published as the `VITA-Windows-11-Installer` artifact of the successful GitHub Actions run (artifact retention: 14 days).
+
+This is an initial packaging build. It must still be installed and exercised on a clean Windows 11 machine before being treated as a verified customer release. Windows may display a SmartScreen warning because the installer is not yet code-signed.
