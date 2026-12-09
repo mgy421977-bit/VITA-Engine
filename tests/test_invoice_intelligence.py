@@ -1,9 +1,10 @@
 import pytest
 
+from vita_invoice_intelligence_app import _build_result, render_page
 from vita_invoice_intelligence import apply_period_override, parse_ubl_invoice
 
 
-SAMPLE = b"""<?xml version="1.0" encoding="UTF-8"?>
+SAMPLE = """<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
  xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
  <cbc:ID>TEST-2026-001</cbc:ID><cbc:IssueDate>2026-11-30</cbc:IssueDate>
@@ -22,7 +23,7 @@ SAMPLE = b"""<?xml version="1.0" encoding="UTF-8"?>
  <cac:InvoiceLine><cbc:InvoicedQuantity unitCode="KWH">1</cbc:InvoicedQuantity>
   <cbc:LineExtensionAmount currencyID="TRY">18450.00</cbc:LineExtensionAmount>
   <cac:Item><cbc:Name>Endüktif Reaktif Enerji Bedeli</cbc:Name></cac:Item></cac:InvoiceLine>
-</Invoice>"""
+</Invoice>""".encode("utf-8")
 
 
 def test_parses_ubl_customer_period_currency_and_consumption_units():
@@ -97,3 +98,32 @@ def test_user_period_override_only_fills_missing_xml_period():
 def test_invalid_period_order_is_rejected():
     with pytest.raises(ValueError, match="önce olamaz"):
         apply_period_override(parse_ubl_invoice(SAMPLE.replace(b"<cac:InvoicePeriod><cbc:StartDate>2026-11-01</cbc:StartDate><cbc:EndDate>2026-11-30</cbc:EndDate></cac:InvoicePeriod>", b"")), "2026-12-01", "2026-11-01")
+
+
+
+def test_local_app_integrates_existing_solar_engine_without_inventing_finance():
+    result = _build_result({
+        "manual_kwh": "30000",
+        "manual_amount": "120000",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "roof_area_m2": "2000",
+        "location": "İzmir",
+        "panel_code": "PAN-CW-M12-132TNBR-TOPCON",
+        "inverter_code": "INV-HUA-100-M2",
+        "specific_yield": "1450",
+    })
+    assert result["solar"]["status"] == "PRELIMINARY_ESTIMATE"
+    assert result["solar"]["capacity_kw"] > 0
+    assert result["solar"]["investment_try"] is None
+    assert result["solar"]["annual_savings_try"] is None
+    assert result["solar"]["roi"] is None
+    assert result["solar"]["co2_tons_saved"] is None
+
+
+def test_result_page_escapes_invoice_values_and_shows_scope_limits():
+    evidence = parse_ubl_invoice(SAMPLE.replace(b"ÖRNEK SANAYİ", b"<script>"))
+    page = render_page({"invoice": evidence, "solar": None})
+    assert "<script>" not in page
+    assert "&lt;script&gt;" in page
+    assert "BESS boyutlandırması" in page
