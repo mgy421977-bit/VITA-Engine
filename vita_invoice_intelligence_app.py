@@ -11,6 +11,7 @@ import json
 from urllib.parse import parse_qs
 
 from energy.solar.solar_engine import SolarEngine
+from anne_export import build_anne_payload
 from reports.quick_feasibility_report import render_quick_feasibility_report
 from vita_invoice_intelligence import MAX_XML_BYTES, apply_period_override, parse_ubl_invoice
 
@@ -100,12 +101,28 @@ def _build_result(fields: dict) -> dict:
     yield_rate = _number(fields, "specific_yield", "Özgül üretim varsayımı", optional=True) or 1450.0
 
     solar = None
+    anne_payload = None
     if roof_area is not None and evidence.get("consumption_kwh") and evidence.get("period_days"):
         daily_kwh = evidence["consumption_kwh"] / evidence["period_days"]
         solar = SolarEngine().calculate_ges(
             location=location, roof_area_m2=roof_area, daily_consumption_kwh=daily_kwh,
             panel_code=panel_code, inverter_code=inverter_code,
             specific_yield_kwh_per_kwp_year=yield_rate,
+        )
+        anne_payload = build_anne_payload(
+            invoice=evidence,
+            solar_result=solar,
+            input_snapshot={
+                "location": location,
+                "roof_area_m2": roof_area,
+                "daily_consumption_kwh": daily_kwh,
+                "period_days": evidence["period_days"],
+                "consumption_kwh": evidence["consumption_kwh"],
+                "panel_code": panel_code,
+                "inverter_code": inverter_code,
+                "specific_yield_kwh_per_kwp_year": yield_rate,
+                "panel_area_m2": 2.6,
+            },
         )
     elif roof_area is None:
         evidence["warnings"].append("GES ön hesabı için kullanılabilir çatı alanı girilmedi.")
@@ -114,12 +131,13 @@ def _build_result(fields: dict) -> dict:
     elif not evidence.get("consumption_kwh"):
         evidence["warnings"].append("Doğrulanmış tüketim bulunmadığı için GES ön hesabı çalıştırılmadı.")
 
-    return {"invoice": evidence, "solar": solar}
+    return {"invoice": evidence, "solar": solar, "anne_payload": anne_payload}
 
 
 def _render_result(result: dict) -> str:
     invoice = result["invoice"]
     solar = result.get("solar")
+    anne_payload = result.get("anne_payload")
     def show(value):
         if value is None:
             return "Doğrulanamadı / veri yok"
@@ -162,6 +180,7 @@ def _render_result(result: dict) -> str:
         <table><tr><th>Satır</th><th>Açıklama</th><th>Miktar</th><th>Normalize kWh</th></tr>{line_rows}</table>
       </details>
       <h2>GES ön fizibilitesi</h2>{solar_html}
+      {'<p><a href="/anne-contract.json" download>ANNE değerlendirmesi için veri paketini indir ↓</a></p>' if anne_payload else ""}
       <p class="notice"><b>Ürün sınırı:</b> Bu prototip kesin tasarım, tasarruf, amortisman, BESS boyutlandırması, teşvik uygunluğu veya ürün bazlı SKDM avantajı üretmez. Bu başlıklar için ek veri ve uzman incelemesi gerekir.</p>
     </section>"""
 
@@ -211,6 +230,8 @@ def render_page(result: dict | None = None, error: str | None = None) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
+    latest_anne_payload: dict | None = None
+
     def _send(self, status: int, page: str):
         body = page.encode("utf-8")
         self.send_response(status)
@@ -222,6 +243,20 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.split("?", 1)[0] == "/anne-contract.json":
+            payload = type(self).latest_anne_payload
+            if payload is None:
+                self.send_error(404, "Henüz ANNE veri paketi oluşturulmadı.")
+                return
+            body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="vita-anne-contract.json"')
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self._send(200, render_page())
 
     def do_POST(self):
@@ -231,6 +266,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("İstek boş veya izin verilen boyuttan büyük.")
             fields = _parse_form(self.headers.get("Content-Type", ""), self.rfile.read(length))
             result = _build_result(fields)
+            type(self).latest_anne_payload = result.get("anne_payload")
             self._send(200, render_page(result=result))
         except (ValueError, UnicodeError, KeyError) as exc:
             self._send(400, render_page(error=str(exc)))
