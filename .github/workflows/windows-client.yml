@@ -1,0 +1,26 @@
+name: Build VITA Windows Client
+
+on:
+  push:
+    branches: [feat/vita-ai-windows-client]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependency
+        run: python -m pip install --upgrade pip pyinstaller
+      - name: Build executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name VITA-Engine desktop/vita_engine_app.py
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: VITA-Engine-Windows
+          path: dist/VITA-Engine.exe

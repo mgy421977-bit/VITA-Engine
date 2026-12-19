@@ -2,32 +2,64 @@
 
 **Vitavolt Intelligent Technical Assistant Engine**
 
-An integrated engineering platform for renewable energy, water management, sustainability, carbon reduction, technical feasibility, and commercial proposal preparation.
+An integrated engineering and cognitive platform for renewable energy, water management, sustainability, carbon reduction, technical feasibility, calculation, scenario analysis and commercial proposal preparation.
 
 ## Slogan
 
 **Engineering Intelligence for Sustainable Infrastructure**
 
-## Product Architecture
+## Cognitive Architecture
 
-```
+The Windows client adds a local-first cognitive layer inspired by the ANNE Core architecture without modifying the existing VITA calculation modules.
+
+```text
 VITA Engine
 │
-├── VITA Core
-├── VITA Energy
-│   ├── GES
-│   ├── BESS
-│   ├── Hybrid
-│   ├── EV Charging
-│   └── Microgrid
-├── VITA Water
-├── VITA Carbon
-├── VITA Compliance
-├── VITA Quote Engine
-├── VITA Database Engine
-├── VITA Report Engine
-└── VITA AI
+├── VITA Core / Calculators
+├── Cognitive Engine (ANNE-adapted architecture)
+│   ├── Context
+│   ├── Local Memory
+│   ├── Problem Routing
+│   ├── Decision Support
+│   └── Human Decision Layer
+├── MITOS boundary (research / simulation)
+├── Privacy & Permission Gate
+├── Knowledge-ID / provenance boundary
+└── Future distributed knowledge network
 ```
+
+The cognitive layer does not replace engineering calculations. It orchestrates them and can progressively add research, evidence, simulation and scenario workflows.
+
+## Privacy-first contribution model
+
+VITA is local-first. On first launch, the user is explicitly asked whether they want to contribute anonymized, shareable knowledge to the community knowledge network.
+
+- Contribution is opt-in.
+- Private files and confidential institutional data are not automatically shared.
+- Potential personal identifiers are filtered before a contribution package is created.
+- The proposed Knowledge-ID includes provenance and share scope.
+- The user is shown the contribution before it can be marked shareable.
+- This prototype does not transmit contributions to a remote network yet.
+- Privacy, consent, data minimization and applicable data-protection requirements must be reviewed before production deployment.
+
+**Şahsi belgeleriniz için Şahsi Dosyalar klasörünü tercih ediniz.**
+
+## Windows Client
+
+Run from source:
+
+```powershell
+python desktop/vita_engine_app.py
+```
+
+Build a standalone Windows executable:
+
+```powershell
+pip install -r desktop/requirements.txt
+pyinstaller --noconfirm --clean --onefile --windowed --name VITA-Engine desktop/vita_engine_app.py
+```
+
+GitHub Actions also builds `VITA-Engine.exe` automatically for the `feat/vita-ai-windows-client` branch.
 
 ## Product / Price Catalog Contract
 
@@ -39,12 +71,6 @@ The existing Windows Excel price-update workflow remains the compatibility contr
 - `PAN-ACS-620-001` → ACS Energy 620W Mono → 620 W
 
 The current VITA procurement-cost example is **4,000 USD** for `INV-HUA-100-001`. This is a procurement cost, not a customer selling price. The selling price is calculated separately from overhead and margin rules.
-
-## Windows Client Integration
-
-The offline Windows client uses the same VITA catalog contract and ships with an offline snapshot of the product catalog. `vita_prices.json` remains the local commercial catalog and can be updated through the existing Excel template. GES calculations consume the selected catalog product code, technical power, and current procurement cost.
-
-Manual mode keeps the user's selected products unchanged. Automatic mode evaluates the active catalog products subject to site, transformer, sizing, production, and financial constraints.
 
 ## Roadmap
 
@@ -68,10 +94,12 @@ Manual mode keeps the user's selected products unchanged. Automatic mode evaluat
 - [ ] CRM integration
 
 ### VITA Engine v3.0
+- [x] Local-first cognitive Windows client prototype
 - [ ] AI-supported product selection
 - [ ] Full project optimization
 - [ ] Digital Twin
-- [ ] VITA AI Assistant
+- [ ] MITOS research/simulation execution
+- [ ] Distributed Knowledge Network
 
 ## TEP and Emissions Compliance Engine
 
