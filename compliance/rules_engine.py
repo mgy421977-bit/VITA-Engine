@@ -5,7 +5,7 @@ from .models import CompanyProfile, RuleResult
 
 ETKB_SOURCE = "https://enerji.gov.tr/bilgi-merkezi-enerji-verimliligi-olcme-degerlendirme"
 TR_ETS_SOURCE = "https://iklim.gov.tr/turkiye-emisyon-ticaret-sistemi-yonetmeligi-yayimlandi-haber-4996"
-RULE_VERSION = "TR-2026-08-27"
+RULE_VERSION = "TR-ETS-2026-08-27"
 
 
 class RulesEngine:
@@ -81,20 +81,45 @@ class RulesEngine:
                 status="UNKNOWN",
                 reason="Tesisin emisyon kapasitesi girilmediği için kapsam kararı verilemez.",
                 measured_value=None, threshold=50000, unit="tCO₂e/yıl kapasite",
-                source_url=TR_ETS_SOURCE, article_reference="Türkiye Emisyon Ticaret Sistemi Yönetmeliği; kapsam ve ekler uzman doğrulamasına tabi",
-                rule_version=RULE_VERSION, warnings=("Ek-1 faaliyet ve geçiş hükümleri ayrıca doğrulanmalıdır.",),
+                source_url=TR_ETS_SOURCE,
+                article_reference="Türkiye Emisyon Ticaret Sistemi Yönetmeliği Madde 5-7 ve Ek-1",
+                rule_version=RULE_VERSION,
+                warnings=("Faaliyet Ek-1 eşleştirmesi ve geçiş hükümleri ayrıca doğrulanmalıdır.",),
             )
-        status = "NEEDS_EXPERT_REVIEW" if value >= 50000 else "NOT_IN_SCOPE"
+
+        if value <= 50000:
+            status = "NOT_IN_SCOPE"
+            reason = (
+                f"Beyan edilen ihtiyatlı yıllık kapasite {value:.3f} tCO₂e; "
+                "50.000 tCO₂e eşiğinin altında/eşit. Bu yalnızca kapasite ön taramasıdır."
+            )
+        elif value <= 500000:
+            status = "NEEDS_EXPERT_REVIEW"
+            reason = (
+                f"Beyan edilen ihtiyatlı yıllık kapasite {value:.3f} tCO₂e; "
+                "50.000 tCO₂e üzeri ve 500.000 tCO₂e altında/eşit, yani Kategori B ön taraması. "
+                "Faaliyet Ek-1 eşleştirmesi ve izin koşulları doğrulanmalıdır."
+            )
+        else:
+            status = "NEEDS_EXPERT_REVIEW"
+            reason = (
+                f"Beyan edilen ihtiyatlı yıllık kapasite {value:.3f} tCO₂e; "
+                "500.000 tCO₂e üzeri, yani Kategori C ön taraması. "
+                "Faaliyet Ek-1 eşleştirmesi ve izin koşulları doğrulanmalıdır."
+            )
+
         return RuleResult(
             rule_id="TR-ETS-SCOPE-REVIEW",
             title="TR ETS kapsamı ve emisyon izni ön değerlendirmesi",
             status=status,
-            reason=(f"Beyan edilen kapasite {value:.3f} tCO₂e/yıl; 50.000 tCO₂e eşiği üzerinde. "
-                    "Faaliyet ekleri ve geçiş hükümleri uzman tarafından doğrulanmalıdır."
-                    if value >= 50000 else f"Beyan edilen kapasite {value:.3f} tCO₂e/yıl; ön tarama eşiğinin altında."),
-            measured_value=value, threshold=50000, unit="tCO₂e/yıl kapasite",
-            source_url=TR_ETS_SOURCE, article_reference="Türkiye Emisyon Ticaret Sistemi Yönetmeliği; kapsam ve ekler",
-            rule_version=RULE_VERSION, warnings=("Bu sonuç resmi izin/kapsam kararı değildir.",),
+            reason=reason,
+            measured_value=value,
+            threshold=50000,
+            unit="tCO₂e/yıl kapasite",
+            source_url=TR_ETS_SOURCE,
+            article_reference="Türkiye Emisyon Ticaret Sistemi Yönetmeliği Madde 5-7 ve Ek-1",
+            rule_version=RULE_VERSION,
+            warnings=("Bu sonuç resmi emisyon izni veya ETS kapsam kararı değildir.",),
         )
 
 
